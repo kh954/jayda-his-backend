@@ -140,7 +140,7 @@ PORT=3006                       # your service's port
 DATABASE_URL=postgresql://svc_inventory:local-dev-password@localhost:5432/jayda_inventory
 DIRECT_URL=postgresql://svc_inventory:local-dev-password@localhost:5432/jayda_inventory
 SHADOW_DATABASE_URL=postgresql://svc_inventory:local-dev-password@localhost:5432/jayda_inventory_shadow
-JWT_SECRET=dev-only-fake-secret-change-nothing   # dev token only (section 8). Not a real secret
+JWT_SECRET=dev-only-fake-secret-not-for-real-use   # same fake value as the template. Dev token only (section 8)
 CORS_ORIGIN=http://localhost:5173
 ```
 
@@ -219,7 +219,8 @@ The first developer builds `service-template/` and posts "template ready". **Tem
 ```bash
 git checkout main && git pull
 git checkout -b chore/<service>-create
-cp -r service-template services/<name>
+# copy from a FRESH clone, or copy without node_modules and .env:
+cp -r service-template services/<name>      # then delete services/<name>/node_modules and services/<name>/.env if they were copied
 cd services/<name>
 ```
 

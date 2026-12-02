@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: jayda-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: change-me-locally
+    ports:
+      - "5432:5432"
+    volumes:
+      - jayda-pgdata:/var/lib/postgresql/data
+
+volumes:
+  jayda-pgdata:

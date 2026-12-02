@@ -1,0 +1,17 @@
+# Each folder has an owner. A pull request touching a folder asks its owner for review.
+/docs/                    @kh954
+/service-template/        @kh954
+/.github/                 @kh954
+/scripts/                 @kh954
+
+/services/access/         @kh954
+/services/fertility/      @kh954
+
+/services/outpatient/     @yehiaazakariaa
+/services/platform/       @yehiaazakariaa
+
+/services/clinical/       @be5o
+/services/inventory/      @be5o
+
+/services/billing/        @basel118200
+/services/analytics/      @basel118200

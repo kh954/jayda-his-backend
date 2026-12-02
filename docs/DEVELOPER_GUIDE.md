@@ -53,6 +53,17 @@ These choices are **final for this phase**. Don't change them on your own. If yo
 
 **Still open and NOT your problem now** (decided later with the mentor): BFF and gateway, how services talk to each other, the analytics data feed, the final token claims and permission codes.
 
+### Who owns what
+
+| Developer | GitHub | Services (folders under `services/`) |
+|---|---|---|
+| Khaled (first developer, owns the template and `docs/`) | @kh954 | access (patient-access), fertility |
+| Yehia | @yehiaazakariaa | outpatient, platform |
+| Bekhit | @be5o | clinical, inventory |
+| Basel | @basel118200 | billing, analytics |
+
+Work only inside your own folders. Ask the owner before touching someone else's folder.
+
 ### Services, databases, ports, paths
 
 | Service | Database | DB role | Port | Base path |
@@ -73,9 +84,9 @@ Each database also has a shadow database `jayda_<name>_shadow`, used only by `pr
 ## 3. One-time setup on your machine
 
 Install:
-1. **Node.js LTS** (everyone on the same major version; write it in the root README and `.nvmrc`).
+1. **Node.js 24** (see `.nvmrc`). Older versions cannot run the tests, because Nest 12 and Jest need Node 24.
 2. **Git**.
-3. **VS Code** with the extensions ESLint, Prettier, Prisma (the repo's `.vscode/extensions.json` will suggest them).
+3. **VS Code** with the extensions oxc (the linter is oxlint, not ESLint), Prettier, Prisma (the repo's `.vscode/extensions.json` will suggest them).
 4. **PostgreSQL**, same major version for everyone. Easiest: Docker (below). Or a normal local install.
 5. **Postman**.
 6. A **password manager** for connection strings and passwords. Never share secrets through Git or chat.
@@ -353,7 +364,7 @@ An endpoint is finished only when **all** are true:
 - **Clinical:** `patient_item_usage` is built as in the plan. The three proposed extra columns (store, batch, witness) are added **only after** the clinical owner confirms.
 - When you need a rule nobody wrote down: pick the simplest safe behaviour, write it in your service README under "Decisions", and tell the group.
 
-## 13. Suggested order for the first service (inventory-service)
+## 13. Suggested order for a first service (written for inventory-service; adapt it to yours)
 
 Each step is one small PR with its Swagger, Postman and Jest.
 
@@ -395,6 +406,6 @@ Your service's tables are listed in section E8 of the team file (database `jayda
 
 ## 16. Shared documents (in `docs/`)
 
-`seed-identities.md` (fixed fake UUIDs for seeds), `error-codes.md`, `event-catalogue.md`, `reference-register.md` (add a row for every cross-service ID column you create, in the same pull request). If you find something wrong or missing in one of them, make a small pull request and tell the first developer.
+`enums.md` (allowed values per column, from the architecture PDF: **never invent values it already defines**), `seed-identities.md` (fixed fake UUIDs for seeds), `error-codes.md`, `event-catalogue.md`, `reference-register.md` (add a row for every cross-service ID column you create, in the same pull request). If you find something wrong or missing in one of them, make a small pull request and tell the first developer.
 
 *Keep this guide in `docs/DEVELOPER_GUIDE.md`. Last updated: 2 Dec 2026.*

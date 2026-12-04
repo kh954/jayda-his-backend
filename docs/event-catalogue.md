@@ -26,6 +26,9 @@ Source: the architecture plan's event table. When a payload is agreed, fill the 
 | ResultReady, CriticalResult | clinical | notification, analytics | orderId, patientId |
 | IVFStageCompleted, CryoStorageDue | fertility | billing, analytics | cycleId, stageId, stageType, patient ids |
 | PriceListPublished | billing | analytics | priceListId, version |
+| PatientCheckedIn | outpatient | access (opens the outpatient visit), billing (opens the account, posts the consultation fee), analytics | appointmentId (null for a walk-in), queueEntryId, walkIn, patientId, clinicId, doctorProfileId, typeId, typeCode, startsAt, queueDate, queueNo, feeServiceId (the type's fee, else the doctor's), consultationFeeServiceId, followupFeeServiceId, occurredAt |
+| DoctorProfileChanged, ClinicChanged | outpatient | access (clinic and doctor lists), analytics | change (CREATED, UPDATED, DEACTIVATED, REACTIVATED, CLINIC_ASSIGNED...), then DoctorProfileChanged: doctorProfileId, staffId, displayNameAr, active, clinics [doctorClinicId, clinicId, active, consultationMinutes, fee ids]; ClinicChanged: clinicId, specialtyId, specialtyCode, nameAr, nameEn, active; occurredAt |
+| *Outpatient appointment payload* | outpatient | | appointmentId, patientId, clinicId, doctorProfileId, typeId, startsAt, status, source, ivfCycleId, ivfStageId, occurredAt. Rescheduled adds previousAppointmentId, previousStartsAt, reason (aggregate = the new appointment); Cancelled adds reason. No patient name or phone |
 | ChargePosted, InvoiceIssued, PaymentReceived, ShiftClosed | billing | analytics | chargeId/invoiceId/paymentId/shiftId, amounts |
 | SurgeryBooked, SurgeryRescheduled (optional) | or-scheduling | clinical, notification | bookingId, caseTime |
 | AppointmentBooked, AppointmentRescheduled, AppointmentCancelled, AppointmentNoShow | outpatient | notification, analytics | appointmentId, patientId, clinicId, startsAt |

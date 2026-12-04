@@ -1,0 +1,514 @@
+// Prisma schema for the outpatient-service database (jayda_outpatient).
+// Source: team file Part E, section E8 "Database jayda_outpatient" + Module 8 of the architecture plan.
+//
+// Rules: UUID primary keys (time-ordered), snake_case names via @map/@@map, timestamptz in UTC,
+// no hard deletes, cross-service references are plain UUID columns (no relations).
+// Clinic times (schedule start/end, dates) are hospital local time (HOSPITAL_TIMEZONE, default Africa/Cairo);
+// instants (starts_at, checked_in_at, ...) are UTC.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// Enums (docs/enums.md, section "outpatient"; new ones added there in the same PR)
+// ============================================================================
+
+enum ScheduleExceptionKind {
+  LEAVE
+  HOLIDAY
+  EXTRA_SESSION
+  CLOSURE
+
+  @@map("schedule_exception_kind")
+}
+
+enum SlotStatus {
+  OPEN
+  HELD
+  BOOKED
+  BLOCKED
+
+  @@map("slot_status")
+}
+
+enum AppointmentStatus {
+  BOOKED
+  ARRIVED
+  IN_CONSULTATION
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+
+  @@map("appointment_status")
+}
+
+enum AppointmentSource {
+  RECEPTION
+  PHONE
+  WALK_IN
+
+  @@map("appointment_source")
+}
+
+enum AppointmentEventType {
+  BOOKED
+  RESCHEDULED
+  CANCELLED
+  CHECKED_IN
+  STARTED
+  COMPLETED
+  NO_SHOW
+
+  @@map("appointment_event_type")
+}
+
+enum QueueState {
+  WAITING
+  CALLED
+  IN_CONSULTATION
+  DONE
+  LEFT
+
+  @@map("queue_state")
+}
+
+/// Not defined in the PDF: added in docs/enums.md
+enum QueuePriority {
+  NORMAL
+  PRIORITY
+  URGENT
+
+  @@map("queue_priority")
+}
+
+/// Not defined in the PDF: added in docs/enums.md
+enum WaitlistStatus {
+  WAITING
+  BOOKED
+  CANCELLED
+  EXPIRED
+
+  @@map("waitlist_status")
+}
+
+/// Patient reminder channels (platform's NotificationChannel without IN_APP, which is for staff)
+enum ReminderChannel {
+  SMS
+  WHATSAPP
+
+  @@map("reminder_channel")
+}
+
+// ============================================================================
+// Clinic setup
+// ============================================================================
+
+model Specialty {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  /// UPPER_SNAKE, e.g. GYNECOLOGY
+  code       String   @unique
+  nameAr     String   @map("name_ar")
+  nameEn     String?  @map("name_en")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  clinics Clinic[]
+
+  @@map("specialty")
+}
+
+model Clinic {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  specialtyId        String   @map("specialty_id") @db.Uuid
+  nameAr             String   @map("name_ar")
+  nameEn             String?  @map("name_en")
+  location           String?
+  defaultSlotMinutes Int      @map("default_slot_minutes")
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion         Int      @default(1) @map("row_version")
+
+  specialty     Specialty       @relation(fields: [specialtyId], references: [id])
+  doctorClinics DoctorClinic[]
+  appointments  Appointment[]
+  queueEntries  QueueEntry[]
+  waitlist      WaitlistEntry[]
+  reminderRules ReminderRule[]
+
+  @@index([specialtyId])
+  @@index([active])
+  @@map("clinic")
+}
+
+/// Step 2 of adding a doctor (step 1 is the staff record in platform).
+model DoctorProfile {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  /// ref platform.staff (no foreign key)
+  staffId       String    @unique @map("staff_id") @db.Uuid
+  displayNameAr String    @map("display_name_ar")
+  displayNameEn String?   @map("display_name_en")
+  title         String?
+  active        Boolean   @default(true)
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion    Int       @default(1) @map("row_version")
+
+  doctorClinics      DoctorClinic[]
+  scheduleExceptions ScheduleException[]
+  appointments       Appointment[]
+  queueEntries       QueueEntry[]
+  waitlist           WaitlistEntry[]
+
+  @@index([active])
+  @@map("doctor_profile")
+}
+
+/// A doctor serving in a clinic, with the consultation length and the fee codes (prices stay in billing).
+model DoctorClinic {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  doctorProfileId      String   @map("doctor_profile_id") @db.Uuid
+  clinicId             String   @map("clinic_id") @db.Uuid
+  consultationMinutes  Int      @map("consultation_minutes")
+  /// ref billing.service_catalog (no foreign key)
+  feeServiceId         String?  @map("fee_service_id") @db.Uuid
+  /// ref billing.service_catalog (no foreign key)
+  followupFeeServiceId String?  @map("followup_fee_service_id") @db.Uuid
+  active               Boolean  @default(true)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion           Int      @default(1) @map("row_version")
+
+  doctorProfile     DoctorProfile       @relation(fields: [doctorProfileId], references: [id])
+  clinic            Clinic              @relation(fields: [clinicId], references: [id])
+  scheduleTemplates ScheduleTemplate[]
+  slots             Slot[]
+  extraSessions     ScheduleException[]
+
+  @@unique([doctorProfileId, clinicId])
+  @@index([clinicId])
+  @@map("doctor_clinic")
+}
+
+/// new visit, follow-up, scan, procedure ... (rows, not an enum)
+model AppointmentType {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  code            String   @unique
+  nameAr          String   @map("name_ar")
+  nameEn          String?  @map("name_en")
+  durationMinutes Int      @map("duration_minutes")
+  /// ref billing.service_catalog (no foreign key)
+  feeServiceId    String?  @map("fee_service_id") @db.Uuid
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion      Int      @default(1) @map("row_version")
+
+  appointments Appointment[]
+
+  @@map("appointment_type")
+}
+
+// ============================================================================
+// Schedules and slots
+// ============================================================================
+
+/// A weekly session. weekday: 1 = Monday ... 7 = Sunday (ISO). Times are hospital local time.
+model ScheduleTemplate {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  doctorClinicId String    @map("doctor_clinic_id") @db.Uuid
+  weekday        Int       @db.SmallInt
+  startTime      DateTime  @map("start_time") @db.Time(0)
+  endTime        DateTime  @map("end_time") @db.Time(0)
+  slotMinutes    Int       @map("slot_minutes")
+  /// Extra patients allowed beyond capacity in one session (users with the overbook permission)
+  maxOverbook    Int       @default(0) @map("max_overbook")
+  validFrom      DateTime  @map("valid_from") @db.Date
+  validTo        DateTime? @map("valid_to") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion     Int       @default(1) @map("row_version")
+
+  doctorClinic DoctorClinic @relation(fields: [doctorClinicId], references: [id])
+  slots        Slot[]
+
+  @@index([doctorClinicId, weekday])
+  @@map("schedule_template")
+}
+
+/// Leave, holiday and closure block days; an extra session adds hours.
+/// doctor_profile_id empty = applies to every doctor (hospital holiday or closure).
+model ScheduleException {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  doctorProfileId String?               @map("doctor_profile_id") @db.Uuid
+  dateFrom        DateTime              @map("date_from") @db.Date
+  dateTo          DateTime              @map("date_to") @db.Date
+  kind            ScheduleExceptionKind
+  reason          String
+  /// EXTRA_SESSION only: where and when
+  doctorClinicId  String?               @map("doctor_clinic_id") @db.Uuid
+  startTime       DateTime?             @map("start_time") @db.Time(0)
+  endTime         DateTime?             @map("end_time") @db.Time(0)
+  active          Boolean               @default(true)
+  createdBy       String                @map("created_by") @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion      Int                   @default(1) @map("row_version")
+
+  doctorProfile DoctorProfile? @relation(fields: [doctorProfileId], references: [id])
+  doctorClinic  DoctorClinic?  @relation(fields: [doctorClinicId], references: [id])
+
+  @@index([doctorProfileId, dateFrom, dateTo])
+  @@index([dateFrom, dateTo])
+  @@map("schedule_exception")
+}
+
+/// Generated ahead from templates and extra sessions. One row per doctor clinic and start time (no double booking).
+model Slot {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  doctorClinicId     String     @map("doctor_clinic_id") @db.Uuid
+  /// The weekly session it came from (empty for an extra session); used for the overbook limit
+  scheduleTemplateId String?    @map("schedule_template_id") @db.Uuid
+  startsAt           DateTime   @map("starts_at") @db.Timestamptz(6)
+  endsAt             DateTime   @map("ends_at") @db.Timestamptz(6)
+  capacity           Int        @default(1)
+  status             SlotStatus @default(OPEN)
+  /// HELD: who holds it and until when (a hold expires on its own)
+  heldBy             String?    @map("held_by") @db.Uuid
+  heldUntil          DateTime?  @map("held_until") @db.Timestamptz(6)
+  blockReason        String?    @map("block_reason")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion         Int        @default(1) @map("row_version")
+
+  doctorClinic     DoctorClinic      @relation(fields: [doctorClinicId], references: [id])
+  scheduleTemplate ScheduleTemplate? @relation(fields: [scheduleTemplateId], references: [id])
+  appointments     Appointment[]
+
+  @@unique([doctorClinicId, startsAt])
+  @@index([startsAt, status])
+  @@map("slot")
+}
+
+// ============================================================================
+// Appointments, queue, waitlist, reminders
+// ============================================================================
+
+model Appointment {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  /// ref access.patient (no foreign key)
+  patientId       String            @map("patient_id") @db.Uuid
+  /// snapshot from the caller (access-service owns the patient)
+  patientName     String            @map("patient_name")
+  patientPhone    String?           @map("patient_phone")
+  clinicId        String            @map("clinic_id") @db.Uuid
+  doctorProfileId String            @map("doctor_profile_id") @db.Uuid
+  typeId          String            @map("type_id") @db.Uuid
+  slotId          String            @map("slot_id") @db.Uuid
+  startsAt        DateTime          @map("starts_at") @db.Timestamptz(6)
+  status          AppointmentStatus @default(BOOKED)
+  /// booked beyond the slot capacity, within the session's max_overbook
+  overbooked      Boolean           @default(false)
+  /// ref platform.user_account (no foreign key)
+  bookedBy        String            @map("booked_by") @db.Uuid
+  bookedAt        DateTime          @default(now()) @map("booked_at") @db.Timestamptz(6)
+  source          AppointmentSource
+  cancelReason    String?           @map("cancel_reason")
+  rescheduledFrom String?           @map("rescheduled_from") @db.Uuid
+  /// ref fertility.ivf_cycle / fertility.ivf_stage (no foreign key)
+  ivfCycleId      String?           @map("ivf_cycle_id") @db.Uuid
+  ivfStageId      String?           @map("ivf_stage_id") @db.Uuid
+  notes           String?
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion      Int               @default(1) @map("row_version")
+
+  clinic        Clinic             @relation(fields: [clinicId], references: [id])
+  doctorProfile DoctorProfile      @relation(fields: [doctorProfileId], references: [id])
+  type          AppointmentType    @relation(fields: [typeId], references: [id])
+  slot          Slot               @relation(fields: [slotId], references: [id])
+  previous      Appointment?       @relation("Reschedule", fields: [rescheduledFrom], references: [id])
+  rescheduledTo Appointment[]      @relation("Reschedule")
+  events        AppointmentEvent[]
+  queueEntries  QueueEntry[]
+
+  @@index([patientId, startsAt])
+  @@index([doctorProfileId, startsAt])
+  @@index([clinicId, startsAt])
+  @@index([slotId, status])
+  @@index([status, startsAt])
+  @@map("appointment")
+}
+
+/// Immutable (trigger). The history of an appointment.
+model AppointmentEvent {
+  id            String               @id @default(uuid(7)) @db.Uuid
+  appointmentId String               @map("appointment_id") @db.Uuid
+  event         AppointmentEventType
+  at            DateTime             @default(now()) @db.Timestamptz(6)
+  /// ref platform.user_account (no foreign key)
+  by            String               @db.Uuid
+  details       Json?
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+
+  @@index([appointmentId, at])
+  @@map("appointment_event")
+}
+
+/// The day's queue per doctor. Walk-ins have no appointment.
+model QueueEntry {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  appointmentId   String?       @map("appointment_id") @db.Uuid
+  /// ref access.patient (no foreign key)
+  patientId       String        @map("patient_id") @db.Uuid
+  patientName     String        @map("patient_name")
+  clinicId        String        @map("clinic_id") @db.Uuid
+  doctorProfileId String        @map("doctor_profile_id") @db.Uuid
+  /// hospital local date
+  queueDate       DateTime      @map("queue_date") @db.Date
+  queueNo         Int           @map("queue_no")
+  priority        QueuePriority @default(NORMAL)
+  state           QueueState    @default(WAITING)
+  checkedInAt     DateTime      @default(now()) @map("checked_in_at") @db.Timestamptz(6)
+  calledAt        DateTime?     @map("called_at") @db.Timestamptz(6)
+  startedAt       DateTime?     @map("started_at") @db.Timestamptz(6)
+  completedAt     DateTime?     @map("completed_at") @db.Timestamptz(6)
+  leftReason      String?       @map("left_reason")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion      Int           @default(1) @map("row_version")
+
+  appointment   Appointment?  @relation(fields: [appointmentId], references: [id])
+  clinic        Clinic        @relation(fields: [clinicId], references: [id])
+  doctorProfile DoctorProfile @relation(fields: [doctorProfileId], references: [id])
+
+  @@unique([doctorProfileId, queueDate, queueNo])
+  @@index([clinicId, queueDate, state])
+  @@index([appointmentId])
+  @@map("queue_entry")
+}
+
+/// Patients who want an earlier slot (or a follow-up requested by the doctor).
+model WaitlistEntry {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  /// ref access.patient (no foreign key)
+  patientId       String         @map("patient_id") @db.Uuid
+  patientName     String         @map("patient_name")
+  patientPhone    String?        @map("patient_phone")
+  clinicId        String         @map("clinic_id") @db.Uuid
+  /// empty = any doctor of the clinic
+  doctorProfileId String?        @map("doctor_profile_id") @db.Uuid
+  desiredFrom     DateTime       @map("desired_from") @db.Date
+  desiredTo       DateTime       @map("desired_to") @db.Date
+  status          WaitlistStatus @default(WAITING)
+  notes           String?
+  /// the appointment that satisfied this entry
+  appointmentId   String?        @map("appointment_id") @db.Uuid
+  createdBy       String         @map("created_by") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion      Int            @default(1) @map("row_version")
+
+  clinic        Clinic         @relation(fields: [clinicId], references: [id])
+  doctorProfile DoctorProfile? @relation(fields: [doctorProfileId], references: [id])
+
+  @@index([clinicId, status, desiredFrom])
+  @@index([patientId, status])
+  @@map("waitlist_entry")
+}
+
+/// When to remind patients before an appointment. Messages are sent by platform-service.
+model ReminderRule {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  clinicId    String          @map("clinic_id") @db.Uuid
+  hoursBefore Int             @map("hours_before")
+  channel     ReminderChannel
+  active      Boolean         @default(true)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion  Int             @default(1) @map("row_version")
+
+  clinic Clinic @relation(fields: [clinicId], references: [id])
+
+  @@unique([clinicId, hoursBefore, channel])
+  @@map("reminder_rule")
+}
+
+// ============================================================================
+// Standard tables (same in every service, from the template)
+// ============================================================================
+
+/// Immutable, hash-chained log of who did what. Updates and deletes are blocked by a database trigger.
+model AuditEvent {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  at           DateTime @default(now()) @db.Timestamptz(6)
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorRole    String?  @map("actor_role")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  patientId    String?  @map("patient_id") @db.Uuid
+  ip           String?
+  outcome      String
+  detailHash   String?  @map("detail_hash")
+  prevHash     String?  @map("prev_hash")
+  hash         String
+
+  @@index([resourceType, resourceId])
+  @@index([patientId])
+  @@index([at])
+  @@map("audit_event")
+}
+
+/// Events written in the same transaction as the data change. Nothing publishes them in this phase.
+model OutboxEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  schemaVersion Int       @default(1) @map("schema_version")
+  payload       Json
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+
+  @@index([publishedAt, createdAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_event")
+}
+
+/// Used by consumers (later) to ignore duplicate events.
+model InboxEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  eventId     String   @unique @map("event_id") @db.Uuid
+  consumer    String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("inbox_event")
+}
+
+/// Stores the response of a creating POST so a repeated request with the same Idempotency-Key does not repeat the work.
+model IdempotencyKey {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  key         String
+  userId      String   @map("user_id") @db.Uuid
+  operation   String
+  requestHash String   @map("request_hash")
+  response    Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([key, userId, operation])
+  @@index([expiresAt])
+  @@map("idempotency_key")
+}

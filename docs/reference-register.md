@@ -18,6 +18,7 @@ In this phase a service accepts the ID as given. Checking that it exists happens
 | outpatient | `doctor_clinic.fee_service_id`, `followup_fee_service_id`, `appointment_type.fee_service_id` | billing.service_catalog |
 | outpatient | `appointment.patient_id`, `queue_entry.patient_id`, `waitlist_entry.patient_id` | access.patient |
 | outpatient | `appointment.ivf_cycle_id`, `appointment.ivf_stage_id` | fertility cycle and stage |
+| outpatient | `schedule_exception.created_by`, `waitlist_entry.created_by`, `slot.held_by`, `appointment_event.by` | platform.user_account |
 | clinical | `clinical_encounter.patient_id`, `visit_id`, `pregnancy_episode.patient_id`, `surgical_case.patient_id`, newborn patient columns | access.patient, access.visit |
 | clinical | author, attending, team, given-by and witness staff columns | platform.staff |
 | clinical | `medication_order.item_id`, `patient_item_usage.item_id`, `kit_id`, `store_id`, `batch_id`, `medication_administration.batch_id` | inventory item, kit, store, batch |

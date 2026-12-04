@@ -53,7 +53,10 @@ For a column the PDF does **not** define: pick simple values, add them to this f
 | AppointmentEventType | BOOKED, RESCHEDULED, CANCELLED, CHECKED_IN, STARTED, COMPLETED, NO_SHOW |
 | QueueState | WAITING, CALLED, IN_CONSULTATION, DONE, LEFT |
 | AppointmentTypeExamples (rows, not an enum) | new visit, follow-up, scan, procedure |
-| *Not defined* | waitlist status, reminder channel, queue priority |
+| *Added by outpatient (not defined in the PDF)* | |
+| QueuePriority | NORMAL, PRIORITY, URGENT (waiting order: URGENT first, then PRIORITY, then NORMAL; by queue number inside each) |
+| WaitlistStatus | WAITING, BOOKED, CANCELLED, EXPIRED (a WAITING entry whose wanted days have passed is shown as EXPIRED) |
+| ReminderChannel | SMS, WHATSAPP (the patient channels of platform's NotificationChannel; IN_APP is for staff) |
 
 ## clinical
 

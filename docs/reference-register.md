@@ -7,6 +7,8 @@ In this phase a service accepts the ID as given. Checking that it exists happens
 | From service | Columns | Points to |
 |---|---|---|
 | platform | `break_glass_grant.patient_id` | access.patient |
+| platform | `opt_in.patient_id`, `notification.recipient_id` (when recipient_type = PATIENT) | access.patient |
+| platform | `rendered_document.subject_id` (with `subject_type`) | the calling service's record (stay, appointment, invoice, ...) |
 | access | `visit.specialty_id` | outpatient.specialty |
 | access | `visit.attending_staff_id` | platform.staff |
 | access | `visit.payer_contract_id`, `visit.price_tier_id`, `room_type.price_tier_id`, `stay.package_id` | billing contract, tier, tier, package |

@@ -29,6 +29,10 @@ Source: the architecture plan's event table. When a payload is agreed, fill the 
 | ChargePosted, InvoiceIssued, PaymentReceived, ShiftClosed | billing | analytics | chargeId/invoiceId/paymentId/shiftId, amounts |
 | SurgeryBooked, SurgeryRescheduled (optional) | or-scheduling | clinical, notification | bookingId, caseTime |
 | AppointmentBooked, AppointmentRescheduled, AppointmentCancelled, AppointmentNoShow | outpatient | notification, analytics | appointmentId, patientId, clinicId, startsAt |
+| StaffCreated, StaffUpdated, StaffDeactivated, StaffReactivated | platform | outpatient (offer profile setup, close future slots), clinical, analytics | staffId, staffType, fullNameAr, fullNameEn, active, occurredAt |
+| BreakGlassGranted | platform | analytics, notification (supervisor alert later) | grantId, userId, patientId, expiresAt, occurredAt |
+| DocumentRendered | platform | the requesting service, analytics | documentId, templateCode, templateVersion, subjectType, subjectId, fileId, occurredAt |
+| NotificationSent, NotificationFailed | platform | the requesting service | notificationId, channel, templateCode, requestedByService, error (failed only), occurredAt |
 
 ## Rules
 - Event names are PascalCase past tense, never renamed. A change of payload shape means a new `schema_version`.

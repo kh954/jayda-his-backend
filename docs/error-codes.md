@@ -40,3 +40,19 @@
 | INSUFFICIENT_STOCK | 422 BUSINESS_RULE | Inventory: cannot cover the quantity |
 | BATCH_EXPIRED | 422 BUSINESS_RULE | Inventory: only expired batches available |
 | CONTROLLED_WITNESS_REQUIRED | 422 BUSINESS_RULE | Controlled item without a witness |
+| NOTHING_TO_UPDATE | 422 BUSINESS_RULE | An update request with no field to change (any service may reuse it) |
+| SELF_ACTION_NOT_ALLOWED | 422 BUSINESS_RULE | Platform: acting on your own account, roles, staff record or break-glass grant |
+| LOCKOUT_PREVENTED | 422 BUSINESS_RULE | Platform: the change would leave no active PLATFORM_ADMIN |
+| BAD_CREDENTIALS, ACCOUNT_LOCKED, ACCOUNT_DISABLED, STAFF_INACTIVE | 401 UNAUTHENTICATED | Platform login refused (wrong username/password gives the same message for both) |
+| INVALID_REFRESH_TOKEN, REFRESH_TOKEN_REUSED, REFRESH_TOKEN_EXPIRED | 401 UNAUTHENTICATED | Platform refresh refused. REUSED also ends all sessions of the user |
+| WEAK_PASSWORD, WRONG_CURRENT_PASSWORD, PASSWORD_REUSED | 422 BUSINESS_RULE | Platform password rules |
+| NOTHING_TO_REVOKE | 422 BUSINESS_RULE | Platform logout without a token or allDevices |
+| UNKNOWN_PERMISSION, UNKNOWN_ROLE, ROLE_INACTIVE, SYSTEM_ROLE | 422 BUSINESS_RULE | Platform role management |
+| UNKNOWN_USER, DURATION_TOO_LONG | 422 BUSINESS_RULE | Platform break-glass request |
+| EMPTY_FILE, FILE_TOO_LARGE, UNSUPPORTED_FILE_TYPE, INVALID_RETENTION | 422 BUSINESS_RULE | Platform file upload |
+| FILE_MISSING, FILE_INTEGRITY_FAILED, FILE_PATH_INVALID | 500 INTERNAL | Platform: a stored file is missing or does not match its checksum |
+| UNSAFE_TEMPLATE, TEMPLATE_NOT_FOUND, MISSING_TEMPLATE_DATA, INVALID_TEMPLATE_DATA | 422 BUSINESS_RULE | Platform document templates and rendering |
+| TEMPLATE_PARAMS_MISMATCH, SENSITIVE_PARAM, TEMPLATE_INACTIVE, LOCALE_NOT_AVAILABLE, INVALID_PARAMS | 422 BUSINESS_RULE | Platform notification templates and messages |
+| UNSUPPORTED_PROVIDER, SECRET_NOT_ALLOWED, INVALID_CHANNEL | 422 BUSINESS_RULE | Platform channel settings and patient consent |
+| INVALID_RECIPIENT, UNKNOWN_RECIPIENT, ADDRESS_REQUIRED, NO_OPT_IN, SCHEDULE_TOO_FAR | 422 BUSINESS_RULE | Platform: queueing a notification |
+| VALUE_TOO_LARGE | 422 BUSINESS_RULE | Platform hospital setting above 10 000 characters |

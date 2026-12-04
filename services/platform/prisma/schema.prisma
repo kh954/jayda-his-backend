@@ -1,0 +1,565 @@
+// Prisma schema for the platform-service database (jayda_platform).
+// Source: team file Part E, section E8 "Database jayda_platform" (identity, documents, notifications, settings, reference data).
+//
+// Rules: UUID primary keys (time-ordered), snake_case table/column names via @map/@@map,
+// timestamptz in UTC, no hard deletes, cross-service references are plain UUID columns (no relations).
+// Mutable business rows carry created_at, updated_at and row_version (the "version" field in the API).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// Enums (values from docs/enums.md; new ones are added there in the same PR)
+// ============================================================================
+
+enum StaffType {
+  DOCTOR
+  NURSE
+  ANESTHETIST
+  PHARMACIST
+  CASHIER
+  CLERK
+  ADMIN
+
+  @@map("staff_type")
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+
+  @@map("user_status")
+}
+
+enum LoginOutcome {
+  SUCCESS
+  BAD_CREDENTIALS
+  ACCOUNT_LOCKED
+  ACCOUNT_DISABLED
+  STAFF_INACTIVE
+
+  @@map("login_outcome")
+}
+
+enum DocumentLocale {
+  AR
+  EN
+
+  @@map("document_locale")
+}
+
+enum PaperSize {
+  A4
+  A5
+  A6
+  LABEL
+
+  @@map("paper_size")
+}
+
+enum FileSource {
+  SCAN
+  SIGNATURE
+  PDF
+  UPLOAD
+
+  @@map("file_source")
+}
+
+enum PrintJobStatus {
+  QUEUED
+  PRINTED
+  FAILED
+  CANCELLED
+
+  @@map("print_job_status")
+}
+
+enum NotificationChannel {
+  IN_APP
+  SMS
+  WHATSAPP
+
+  @@map("notification_channel")
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+  CANCELLED
+
+  @@map("notification_status")
+}
+
+enum RecipientType {
+  USER
+  STAFF
+  PATIENT
+
+  @@map("recipient_type")
+}
+
+enum DeliveryOutcome {
+  DELIVERED
+  FAILED
+
+  @@map("delivery_outcome")
+}
+
+// ============================================================================
+// Identity and access
+// ============================================================================
+
+/// Staff directory. Never deleted: deactivate with active=false.
+model Staff {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  fullNameAr String    @map("full_name_ar")
+  fullNameEn String?   @map("full_name_en")
+  staffType  StaffType @map("staff_type")
+  licenseNo  String?   @map("license_no")
+  phone      String?
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int       @default(1) @map("row_version")
+
+  userAccount UserAccount?
+
+  @@index([staffType])
+  @@index([active])
+  @@index([fullNameAr])
+  @@map("staff")
+}
+
+/// Login account, one per staff member at most.
+model UserAccount {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  staffId      String     @unique @map("staff_id") @db.Uuid
+  /// Stored lower case, compared case-insensitively.
+  username     String     @unique
+  passwordHash String     @map("password_hash")
+  mfaEnabled   Boolean    @default(false) @map("mfa_enabled")
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion   Int        @default(1) @map("row_version")
+
+  staff            Staff             @relation(fields: [staffId], references: [id])
+  userRoles        UserRole[]
+  refreshTokens    RefreshToken[]
+  breakGlassGrants BreakGlassGrant[]
+
+  @@index([status])
+  @@map("user_account")
+}
+
+model Role {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// UPPER_SNAKE, e.g. PLATFORM_ADMIN
+  code        String   @unique
+  name        String
+  description String?
+  /// System roles (seeded) cannot be deactivated.
+  system      Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion  Int      @default(1) @map("row_version")
+
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@map("role")
+}
+
+model Permission {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// service.resource.action, e.g. clinical.note.write
+  code        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user UserAccount @relation(fields: [userId], references: [id])
+  role Role        @relation(fields: [roleId], references: [id])
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_role")
+}
+
+/// Only the SHA-256 of the token is stored. Rotated on every refresh.
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  device    String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  user UserAccount @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_token")
+}
+
+/// Emergency access to one patient's record, time-limited and reviewed afterwards.
+model BreakGlassGrant {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// ref access.patient (no foreign key)
+  patientId  String    @map("patient_id") @db.Uuid
+  reason     String
+  grantedAt  DateTime  @default(now()) @map("granted_at") @db.Timestamptz(6)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  /// ref platform.user_account of the reviewer (same database, kept as plain id like the team file)
+  reviewedBy String?   @map("reviewed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote String?   @map("review_note")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int       @default(1) @map("row_version")
+
+  user UserAccount @relation(fields: [userId], references: [id])
+
+  @@index([userId, patientId, expiresAt])
+  @@index([patientId])
+  @@index([reviewedAt])
+  @@map("break_glass_grant")
+}
+
+/// Immutable (trigger). Every login attempt, successful or not.
+model LoginAttempt {
+  id       String       @id @default(uuid(7)) @db.Uuid
+  username String
+  ip       String?
+  outcome  LoginOutcome
+  at       DateTime     @default(now()) @db.Timestamptz(6)
+
+  @@index([username, at])
+  @@index([at])
+  @@map("login_attempt")
+}
+
+// ============================================================================
+// Documents and printing
+// ============================================================================
+
+/// Template versions are immutable once created: a change is a new version. Rendering uses the highest active version.
+model DocumentTemplate {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  code       String
+  version    Int
+  locale     DocumentLocale
+  paperSize  PaperSize      @map("paper_size")
+  /// HTML with {{placeholders}}
+  body       String
+  active     Boolean        @default(true)
+  createdBy  String?        @map("created_by") @db.Uuid
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int            @default(1) @map("row_version")
+
+  @@unique([code, locale, version])
+  @@index([code, locale, active])
+  @@map("document_template")
+}
+
+model RenderedDocument {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  templateCode    String   @map("template_code")
+  templateVersion Int      @map("template_version")
+  /// e.g. stay, appointment, invoice. Owned by the calling service.
+  subjectType     String   @map("subject_type")
+  /// id in the calling service (no foreign key)
+  subjectId       String   @map("subject_id") @db.Uuid
+  contentHash     String   @map("content_hash")
+  fileId          String   @map("file_id") @db.Uuid
+  createdBy       String   @map("created_by") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  printCount      Int      @default(0) @map("print_count")
+
+  file      FileObject @relation(fields: [fileId], references: [id])
+  printJobs PrintJob[]
+
+  @@index([subjectType, subjectId])
+  @@index([templateCode])
+  @@map("rendered_document")
+}
+
+/// Metadata of a stored file (scan, signature, generated document, upload). Content lives in FILE_STORAGE_DIR.
+model FileObject {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  storagePath    String     @unique @map("storage_path")
+  originalName   String?    @map("original_name")
+  mime           String
+  sha256         String
+  sizeBytes      Int        @map("size_bytes")
+  uploadedBy     String     @map("uploaded_by") @db.Uuid
+  source         FileSource
+  retentionUntil DateTime?  @map("retention_until") @db.Timestamptz(6)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  renderedDocuments RenderedDocument[]
+
+  @@index([sha256])
+  @@index([source])
+  @@map("file_object")
+}
+
+model PrintJob {
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  renderedDocumentId String         @map("rendered_document_id") @db.Uuid
+  printer            String
+  copies             Int            @default(1)
+  /// true when the document had already been printed before (reprints are visible to auditors)
+  reprint            Boolean        @default(false)
+  status             PrintJobStatus @default(QUEUED)
+  requestedBy        String         @map("requested_by") @db.Uuid
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  completedAt        DateTime?      @map("completed_at") @db.Timestamptz(6)
+  failureReason      String?        @map("failure_reason")
+
+  renderedDocument RenderedDocument @relation(fields: [renderedDocumentId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([renderedDocumentId])
+  @@map("print_job")
+}
+
+// ============================================================================
+// Notifications
+// ============================================================================
+
+model NotificationTemplate {
+  /// UPPER_SNAKE, e.g. APPOINTMENT_REMINDER
+  code       String              @id
+  channel    NotificationChannel
+  bodyAr     String              @map("body_ar")
+  bodyEn     String?             @map("body_en")
+  /// List of allowed {{param}} names. Every one is required when sending, no others are accepted.
+  params     Json
+  active     Boolean             @default(true)
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int                 @default(1) @map("row_version")
+
+  notifications Notification[]
+
+  @@map("notification_template")
+}
+
+model Notification {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  channel            NotificationChannel
+  recipientType      RecipientType       @map("recipient_type")
+  /// user_account / staff (this database) or access.patient (no foreign key)
+  recipientId        String              @map("recipient_id") @db.Uuid
+  /// Phone number for SMS / WhatsApp, supplied by the caller in this phase
+  recipientAddress   String?             @map("recipient_address")
+  templateCode       String              @map("template_code")
+  locale             DocumentLocale      @default(AR)
+  params             Json
+  scheduledFor       DateTime            @default(now()) @map("scheduled_for") @db.Timestamptz(6)
+  status             NotificationStatus  @default(QUEUED)
+  attempts           Int                 @default(0)
+  sentAt             DateTime?           @map("sent_at") @db.Timestamptz(6)
+  lastError          String?             @map("last_error")
+  requestedByService String              @map("requested_by_service")
+  requestedBy        String              @map("requested_by") @db.Uuid
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  template         NotificationTemplate @relation(fields: [templateCode], references: [code])
+  deliveryAttempts DeliveryAttempt[]
+
+  @@index([status, scheduledFor])
+  @@index([recipientType, recipientId])
+  @@index([templateCode])
+  @@map("notification")
+}
+
+/// Provider settings per channel. Secrets (API keys) never go here: they come from environment variables.
+model ChannelConfig {
+  channel    NotificationChannel @id
+  enabled    Boolean             @default(false)
+  /// LOG = development simulator that records the message instead of sending it
+  provider   String
+  settings   Json                @default("{}")
+  updatedBy  String?             @map("updated_by") @db.Uuid
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int                 @default(1) @map("row_version")
+
+  @@map("channel_config")
+}
+
+model DeliveryAttempt {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  notificationId String          @map("notification_id") @db.Uuid
+  attemptNo      Int             @map("attempt_no")
+  provider       String
+  outcome        DeliveryOutcome
+  error          String?
+  providerRef    String?         @map("provider_ref")
+  at             DateTime        @default(now()) @db.Timestamptz(6)
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@unique([notificationId, attemptNo])
+  @@map("delivery_attempt")
+}
+
+/// Patient consent to receive messages on a channel.
+model OptIn {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  /// ref access.patient (no foreign key)
+  patientId  String              @map("patient_id") @db.Uuid
+  channel    NotificationChannel
+  optedIn    Boolean             @map("opted_in")
+  source     String?
+  recordedBy String              @map("recorded_by") @db.Uuid
+  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int                 @default(1) @map("row_version")
+
+  @@unique([patientId, channel])
+  @@map("opt_in")
+}
+
+// ============================================================================
+// Settings and reference data
+// ============================================================================
+
+model HospitalSetting {
+  /// lower snake / dotted, e.g. discharge.cutoff_time
+  key         String   @id
+  value       Json
+  description String?
+  updatedBy   String?  @map("updated_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion  Int      @default(1) @map("row_version")
+
+  @@map("hospital_setting")
+}
+
+model ReferenceCode {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  /// ICD10, GOVERNORATE, NATIONALITY, ...
+  system     String
+  code       String
+  nameAr     String   @map("name_ar")
+  nameEn     String?  @map("name_en")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  @@unique([system, code])
+  @@index([system, active])
+  @@map("reference_code")
+}
+
+// ============================================================================
+// Standard tables (same in every service, from the template)
+// ============================================================================
+
+/// Immutable, hash-chained log of who did what. Updates and deletes are blocked by a database trigger.
+model AuditEvent {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  at           DateTime @default(now()) @db.Timestamptz(6)
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorRole    String?  @map("actor_role")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  patientId    String?  @map("patient_id") @db.Uuid
+  ip           String?
+  outcome      String
+  detailHash   String?  @map("detail_hash")
+  prevHash     String?  @map("prev_hash")
+  hash         String
+
+  @@index([resourceType, resourceId])
+  @@index([patientId])
+  @@index([at])
+  @@map("audit_event")
+}
+
+/// Events written in the same transaction as the data change. Nothing publishes them in this phase.
+model OutboxEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  schemaVersion Int       @default(1) @map("schema_version")
+  payload       Json
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+
+  @@index([publishedAt, createdAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_event")
+}
+
+/// Used by consumers (later) to ignore duplicate events.
+model InboxEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  eventId     String   @unique @map("event_id") @db.Uuid
+  consumer    String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("inbox_event")
+}
+
+/// Stores the response of a creating POST so a repeated request with the same Idempotency-Key does not repeat the work.
+model IdempotencyKey {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  key         String
+  userId      String   @map("user_id") @db.Uuid
+  operation   String
+  requestHash String   @map("request_hash")
+  response    Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([key, userId, operation])
+  @@index([expiresAt])
+  @@map("idempotency_key")
+}

@@ -17,7 +17,17 @@ For a column the PDF does **not** define: pick simple values, add them to this f
 | Enum | Values |
 |---|---|
 | StaffType | DOCTOR, NURSE, ANESTHETIST, PHARMACIST, CASHIER, CLERK, ADMIN |
-| *Not defined in the PDF* | user status, login outcome, file source (PDF says: scan, signature, pdf, upload), notification channel (in-app push, SMS, WhatsApp), notification status |
+| FileSource | SCAN, SIGNATURE, PDF, UPLOAD (from the PDF's list. PDF also marks documents the platform generates) |
+| NotificationChannel | IN_APP, SMS, WHATSAPP (the PDF's "in-app and tablet push, SMS, optional WhatsApp") |
+| *Added by platform (not defined in the PDF)* | |
+| UserStatus | ACTIVE, LOCKED, DISABLED |
+| LoginOutcome | SUCCESS, BAD_CREDENTIALS, ACCOUNT_LOCKED, ACCOUNT_DISABLED, STAFF_INACTIVE |
+| DocumentLocale | AR, EN |
+| PaperSize | A4, A5, A6, LABEL |
+| PrintJobStatus | QUEUED, PRINTED, FAILED, CANCELLED |
+| NotificationStatus | QUEUED, SENT, FAILED, CANCELLED |
+| RecipientType | USER, STAFF, PATIENT |
+| DeliveryOutcome | DELIVERED, FAILED |
 
 ## access (patient-access)
 

@@ -20,8 +20,8 @@ describe('platform-service (end to end, no database)', () => {
   const base = '/api/v1/e2e';
 
   beforeAll(async () => {
-    const { AppModule } = await import('../src/app.module');
-    const { configureApp } = await import('../src/setup-app');
+    const { AppModule } = await import('../src/app.module.js');
+    const { configureApp } = await import('../src/setup-app.js');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PrismaService)
       .useValue({

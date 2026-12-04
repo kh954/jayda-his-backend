@@ -5,12 +5,18 @@ import type { IdempotencyService } from '../../src/common/idempotency/idempotenc
 import type { Actor } from '../../src/common/utils/actor';
 import type { PrismaService } from '../../src/prisma/prisma.service';
 
+type AnyFn = (...args: any[]) => any;
+/** Every method of a model delegate is also a jest.Mock (so `.mockResolvedValue` type-checks). */
+type MockedDelegate<D> = {
+  [M in keyof D]: D[M] extends AnyFn ? D[M] & jest.Mock : D[M];
+};
+
 /** Any model and method exists and is a jest.fn (returns undefined until you mock it). $transaction runs the callback with the same mock. */
-export type PrismaMock = PrismaService &
-  Record<string, Record<string, jest.Mock>> & {
-    $transaction: jest.Mock;
-    $executeRaw: jest.Mock;
-  };
+export type PrismaMock = PrismaService & {
+  [K in keyof PrismaService]: PrismaService[K] extends AnyFn
+    ? PrismaService[K] & jest.Mock
+    : MockedDelegate<PrismaService[K]>;
+};
 
 export function createPrismaMock(): PrismaMock {
   const models = new Map<string, Record<string, jest.Mock>>();

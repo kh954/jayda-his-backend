@@ -6,18 +6,19 @@ describe('AuditService.verify', () => {
     const rows = [];
     let prev: string | null = null;
     for (let i = 0; i < n; i++) {
-      const r = {
-        id: `a${i}`,
-        at: new Date(Date.UTC(2026, 11, 4, 0, 0, i)),
-        actorUserId: 'u',
-        action: 'X',
-        resourceType: 'staff',
-        resourceId: `${i}`,
-        outcome: 'SUCCESS',
-        detailHash: null,
-        prevHash: prev,
-        hash: '',
-      };
+      const r: Parameters<typeof auditHash>[0] & { id: string; hash: string } =
+        {
+          id: `a${i}`,
+          at: new Date(Date.UTC(2026, 11, 4, 0, 0, i)),
+          actorUserId: 'u',
+          action: 'X',
+          resourceType: 'staff',
+          resourceId: `${i}`,
+          outcome: 'SUCCESS',
+          detailHash: null,
+          prevHash: prev,
+          hash: '',
+        };
       r.hash = auditHash(r);
       prev = r.hash;
       rows.push(r);

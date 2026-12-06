@@ -1,10 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { toPage, skipTake, PageDto } from '../../common/dto/pagination.dto';
-import { businessRule } from '../../common/errors/app.exception';
+import {
+  businessRule,
+  notFound,
+  validationFailed,
+} from '../../common/errors/app.exception';
 import type { Tx } from '../../common/events/transaction-helpers';
 import { ItemCategory, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StockBalanceDto, StockBalanceQueryDto } from './dto/stock-balance.dto';
+import {
+  BatchDto,
+  BatchListQueryDto,
+  BatchSuggestionDto,
+  BatchSuggestionQueryDto,
+  ItemStockDto,
+  ItemStockStoreDto,
+} from './dto/stock-queries.dto';
 import {
   StockLedgerEntryDto,
   StockLedgerQueryDto,
@@ -85,7 +97,7 @@ export class StockService {
       where.push(Prisma.sql`i.category = ${filter.category}::item_category`);
     if (filter.nearExpiryDays !== undefined) {
       where.push(
-        Prisma.sql`b.expiry_date IS NOT NULL AND b.expiry_date <= (CURRENT_DATE + ${filter.nearExpiryDays}::int)`,
+        Prisma.sql`b.expiry_date IS NOT NULL AND b.expiry_date <= (${todayUtc()}::date + ${filter.nearExpiryDays}::int)`,
       );
     }
     const having = filter.includeZero
@@ -283,5 +295,189 @@ export class StockService {
       total,
       q,
     );
+  }
+
+  /** GET /items/{id}/stock: the item's balance per store and per batch. */
+  async itemStock(itemId: string): Promise<ItemStockDto> {
+    const item = await this.prisma.item.findUnique({ where: { id: itemId } });
+    if (!item) throw notFound('Item', itemId);
+    const today = todayUtc();
+    const zero = new Prisma.Decimal(0);
+    const stores = new Map<
+      string,
+      { dto: ItemStockStoreDto; total: Prisma.Decimal; usable: Prisma.Decimal }
+    >();
+    let total = zero;
+    let usable = zero;
+    for (const r of await this.balances({ itemId })) {
+      const expired = r.expiryDate !== null && r.expiryDate < today;
+      let entry = stores.get(r.storeId);
+      if (!entry) {
+        entry = {
+          dto: {
+            storeId: r.storeId,
+            storeName: r.storeName,
+            totalQty: '',
+            usableQty: '',
+            batches: [],
+          },
+          total: zero,
+          usable: zero,
+        };
+        stores.set(r.storeId, entry);
+      }
+      entry.dto.batches.push({
+        batchId: r.batchId,
+        batchNo: r.batchNo,
+        expiryDate: dateOnly(r.expiryDate),
+        expired,
+        qty: qtyStr(r.qty),
+      });
+      entry.total = entry.total.add(r.qty);
+      total = total.add(r.qty);
+      if (!expired) {
+        entry.usable = entry.usable.add(r.qty);
+        usable = usable.add(r.qty);
+      }
+    }
+    return {
+      itemId: item.id,
+      itemCode: item.code,
+      itemNameEn: item.nameEn,
+      baseUom: item.baseUom,
+      totalQty: qtyStr(total),
+      usableQty: qtyStr(usable),
+      stores: [...stores.values()].map((e) =>
+        Object.assign(e.dto, {
+          totalQty: qtyStr(e.total),
+          usableQty: qtyStr(e.usable),
+        }),
+      ),
+    };
+  }
+
+  /**
+   * GET /batches. Without storeId: every batch (stock master), qty = balance in all stores.
+   * With storeId: only batches held in that store (non-zero balance), qty = balance there.
+   * Expired batches are left out unless includeExpired=true.
+   */
+  async listBatches(q: BatchListQueryDto): Promise<PageDto<BatchDto>> {
+    const today = todayUtc();
+    const where: Prisma.Sql[] = [Prisma.sql`TRUE`];
+    if (q.itemId) where.push(Prisma.sql`b.item_id = ${q.itemId}::uuid`);
+    if (q.expiringWithinDays !== undefined) {
+      where.push(
+        Prisma.sql`b.expiry_date IS NOT NULL AND b.expiry_date <= (${today}::date + ${q.expiringWithinDays}::int)`,
+      );
+    }
+    if (!q.includeExpired)
+      where.push(
+        Prisma.sql`(b.expiry_date IS NULL OR b.expiry_date >= ${today}::date)`,
+      );
+    const storeJoin = q.storeId
+      ? Prisma.sql`AND l.store_id = ${q.storeId}::uuid`
+      : Prisma.empty;
+    const having = q.storeId
+      ? Prisma.sql`HAVING COALESCE(SUM(l.qty_delta), 0) <> 0`
+      : Prisma.empty;
+    const base = Prisma.sql`
+      SELECT b.id, b.item_id, i.code AS item_code, b.batch_no, b.expiry_date, b.supplier_id, b.unit_cost::text AS unit_cost,
+             b.received_at, b.row_version, COALESCE(SUM(l.qty_delta), 0)::text AS qty
+      FROM batch b
+      JOIN item i ON i.id = b.item_id
+      LEFT JOIN stock_ledger l ON l.batch_id = b.id ${storeJoin}
+      WHERE ${Prisma.join(where, ' AND ')}
+      GROUP BY b.id, i.code
+      ${having}`;
+    const { skip, take } = skipTake(q);
+    const [rows, count] = await Promise.all([
+      this.prisma.$queryRaw<
+        {
+          id: string;
+          item_id: string;
+          item_code: string;
+          batch_no: string;
+          expiry_date: Date | null;
+          supplier_id: string | null;
+          unit_cost: string;
+          received_at: Date;
+          row_version: number;
+          qty: string;
+        }[]
+      >`${base} ORDER BY b.expiry_date NULLS LAST, i.code, b.batch_no, b.id LIMIT ${take} OFFSET ${skip}`,
+      this.prisma.$queryRaw<
+        { total: bigint }[]
+      >`SELECT COUNT(*) AS total FROM (${base}) x`,
+    ]);
+    return toPage(
+      rows.map((r) => ({
+        id: r.id,
+        itemId: r.item_id,
+        itemCode: r.item_code,
+        batchNo: r.batch_no,
+        expiryDate: dateOnly(r.expiry_date),
+        expired: r.expiry_date !== null && r.expiry_date < today,
+        supplierId: r.supplier_id,
+        unitCost: moneyStr(r.unit_cost),
+        receivedAt: r.received_at.toISOString(),
+        qty: qtyStr(r.qty),
+        version: r.row_version,
+      })),
+      Number(count[0]?.total ?? 0),
+      q,
+    );
+  }
+
+  /**
+   * GET /batch-suggestions: what issue would pick right now (pickFefo on the current balances).
+   * Changes nothing and locks nothing, so the real issue can still pick differently if stock moves.
+   * Same errors as issue: 422 INSUFFICIENT_STOCK / BATCH_EXPIRED.
+   */
+  async suggest(q: BatchSuggestionQueryDto): Promise<BatchSuggestionDto> {
+    const qty = new Prisma.Decimal(q.qty);
+    if (qty.lte(0))
+      throw validationFailed('qty must be greater than 0', [{ field: 'qty' }]);
+    const [item, store] = await Promise.all([
+      this.prisma.item.findUnique({
+        where: { id: q.itemId },
+        select: { id: true },
+      }),
+      this.prisma.store.findUnique({
+        where: { id: q.storeId },
+        select: { id: true },
+      }),
+    ]);
+    if (!item) throw notFound('Item', q.itemId);
+    if (!store) throw notFound('Store', q.storeId);
+    const today = todayUtc();
+    const available = (
+      await this.balances({ storeId: q.storeId, itemId: q.itemId })
+    ).map((r) => ({
+      batchId: r.batchId,
+      batchNo: r.batchNo,
+      expiryDate: r.expiryDate,
+      qty: r.qty,
+    }));
+    const usable = available
+      .filter(
+        (b) => b.qty.gt(0) && (b.expiryDate === null || b.expiryDate >= today),
+      )
+      .reduce((sum, b) => sum.add(b.qty), new Prisma.Decimal(0));
+    const picks = this.pickFefo(available, qty, today, {
+      itemId: q.itemId,
+      storeId: q.storeId,
+    });
+    return {
+      itemId: q.itemId,
+      storeId: q.storeId,
+      qty: qtyStr(qty),
+      availableQty: qtyStr(usable),
+      picks: picks.map((p) => ({
+        batchId: p.batchId,
+        batchNo: p.batchNo,
+        expiryDate: dateOnly(p.expiryDate),
+        qty: qtyStr(p.qty),
+      })),
+    };
   }
 }

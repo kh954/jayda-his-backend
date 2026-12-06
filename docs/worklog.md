@@ -21,3 +21,10 @@ Branch `feat/inventory-scaffold` (not committed).
 - `docs/inventory-spec.md`: new section 10 "Decisions log" (10 decisions: date, decision, reason, services affected) and "For billing-service" (precision, picks per line, cost, StockReceived and ItemDispensed payloads).
 - OPEN, proposed: event `DispenseVoucherCancelled` for cancelling an ISSUED voucher (none in `docs/event-catalogue.md`). To confirm with Basel (billing) and Khaled (catalogue owner).
 - `services/inventory/README.md`: Decisions now link to the log; only service-internal implementation notes stay there.
+
+## 2026-12-06 · inventory-service block 2 (remaining 9 P1 endpoints)
+- Endpoints: POST /items, PATCH /items/{id}, GET /items/by-barcode/{barcode}, POST /stores, GET /items/{id}/stock, GET /batches, GET /batch-suggestions, POST /stock-adjustments, POST /dispense-vouchers/{id}/cancel. All 18 P1 endpoints done; `openapi.json` re-exported.
+- Jest 28/28 (new: duplicate code, stale version, code change with stock, adjustment below zero, cancel of an issued voucher restores the balance, DRAFT cancel). e2e 6/6, lint clean.
+- `src/scripts/concurrency-issue.ts` (`npm run concurrency:issue`): run twice, PASS both times (one 200, one 422 INSUFFICIENT_STOCK, final balance 0, then restored).
+- Postman demo extended to 33 requests; Newman run twice: 33/33 requests, 34/34 assertions.
+- Docs: error reason ITEM_HAS_STOCK_MOVEMENTS; decisions log rows 11-14 (11 replaces the ref_id of #2: reversal ref_id = line id); README endpoints and implementation notes.

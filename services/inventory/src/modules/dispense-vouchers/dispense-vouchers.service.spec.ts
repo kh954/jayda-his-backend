@@ -7,8 +7,8 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { BalanceRow, StockService } from '../stock/stock.service';
 import { DispenseVouchersService } from './dispense-vouchers.service';
 
-// PrismaService is mocked. IdempotencyService and StockService.pickFefo are the real code;
-// StockService.balances / lockBatches (raw SQL) are stubbed with the seed's pharmacy stock.
+// PrismaService is mocked with a small in-memory ledger. IdempotencyService and StockService.pickFefo
+// are the real code; StockService.balances / lockBatches (raw SQL) are stubbed with the seed's pharmacy stock.
 
 const VOUCHER_ID = '85558dcb-50cc-4527-8903-a725f076cdde';
 const LINE_PARA = '7b8a29e3-78c1-43dd-8d50-b26b55228433';
@@ -88,6 +88,9 @@ function buildVoucher(
     status,
     issuedBy: null as string | null,
     issuedAt: null as Date | null,
+    cancelledBy: null as string | null,
+    cancelledAt: null as Date | null,
+    cancelReason: null as string | null,
     createdAt: new Date(),
     rowVersion,
     store: { id: SEED_IDS.storePharmacy, active: true },
@@ -102,40 +105,44 @@ function buildVoucher(
   };
 }
 
+interface LedgerRow {
+  id: string;
+  storeId: string;
+  itemId: string;
+  refId: string;
+  refType: string;
+  reason: string;
+  batchId: string;
+  qtyDelta: Prisma.Decimal;
+  unitCost: Prisma.Decimal;
+  reversalOf?: string | null;
+}
+
 function setup(voucher: ReturnType<typeof buildVoucher>) {
-  const ledger: {
-    id: string;
-    refId: string;
-    batchId: string;
-    qtyDelta: Prisma.Decimal;
-    reason: string;
-    refType: string;
-  }[] = [];
+  const ledger: LedgerRow[] = [];
   let storedKey: {
     requestHash: string;
     response: unknown;
     expiresAt: Date;
     id: string;
   } | null = null;
+  const batchOf = (batchId: string) =>
+    PHARMACY_STOCK.find((b) => b.batchId === batchId)!;
 
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: VOUCHER_ID }]), // the voucher row lock
     dispenseVoucher: {
       findUnique: jest.fn().mockImplementation(async () => voucher),
+      // Applies the update to the in-memory voucher, like the database would.
       update: jest
         .fn()
         .mockImplementation(
-          async ({
-            data,
-          }: {
-            data: { status: string; issuedBy: string; issuedAt: Date };
-          }) => ({
-            ...voucher,
-            status: data.status,
-            issuedBy: data.issuedBy,
-            issuedAt: data.issuedAt,
-            rowVersion: voucher.rowVersion + 1,
-          }),
+          async ({ data }: { data: Record<string, unknown> }) => {
+            const { rowVersion: _ignored, ...fields } = data;
+            Object.assign(voucher, fields);
+            voucher.rowVersion += 1;
+            return { ...voucher };
+          },
         ),
     },
     batch: {
@@ -153,25 +160,41 @@ function setup(voucher: ReturnType<typeof buildVoucher>) {
       create: jest
         .fn()
         .mockImplementation(
-          async ({ data }: { data: (typeof ledger)[number] }) => {
+          async ({ data }: { data: Omit<LedgerRow, 'id'> }) => {
             const row = { ...data, id: `ledger-${ledger.length + 1}` };
             ledger.push(row);
             return row;
           },
         ),
+      // Honours the filters the service uses: refType, reversalOf: null, reversedBy: null.
       findMany: jest
         .fn()
-        .mockImplementation(async () =>
-          ledger.map((r) => ({
-            ...r,
-            reversalOf: null,
-            batch: {
-              batchNo: PHARMACY_STOCK.find((b) => b.batchId === r.batchId)!
-                .batchNo,
-              expiryDate: PHARMACY_STOCK.find((b) => b.batchId === r.batchId)!
-                .expiryDate,
-            },
-          })),
+        .mockImplementation(
+          async ({
+            where,
+          }: {
+            where: { refType?: string; reversalOf?: null; reversedBy?: null };
+          }) =>
+            ledger
+              .filter((r) => !where.refType || r.refType === where.refType)
+              .filter((r) => where.reversalOf !== null || !r.reversalOf)
+              .filter(
+                (r) =>
+                  where.reversedBy !== null ||
+                  !ledger.some((x) => x.reversalOf === r.id),
+              )
+              .map((r) => {
+                const reversal = ledger.find((x) => x.reversalOf === r.id);
+                return {
+                  ...r,
+                  reversalOf: r.reversalOf ?? null,
+                  reversedBy: reversal ? { id: reversal.id } : null,
+                  batch: {
+                    batchNo: batchOf(r.batchId).batchNo,
+                    expiryDate: batchOf(r.batchId).expiryDate,
+                  },
+                };
+              }),
         ),
     },
     controlledDrugLog: { create: jest.fn().mockResolvedValue({}) },
@@ -222,7 +245,7 @@ function setup(voucher: ReturnType<typeof buildVoucher>) {
     new IdempotencyService(prisma),
     stock,
   );
-  return { service, tx, ledger, lockBatches };
+  return { service, tx, ledger, lockBatches, voucher };
 }
 
 async function expectRule(
@@ -238,6 +261,9 @@ async function expectRule(
   expect((error as AppException).getStatus()).toBe(status);
   expect((error as AppException).reason).toBe(reason);
 }
+
+const sumDeltas = (rows: LedgerRow[]) =>
+  rows.reduce((s, r) => s.add(r.qtyDelta), new Prisma.Decimal(0)).toString();
 
 describe('DispenseVouchersService.issue', () => {
   it('issues a draft voucher with enough stock: first-expiring batch first, expired skipped, balance drops by the qty', async () => {
@@ -256,9 +282,11 @@ describe('DispenseVouchersService.issue', () => {
     expect(result.version).toBe(2);
     expect(result.issuedBy).toBe(SEED_IDS.staffPharmacist001);
     // 30 from the near-expiry batch, 10 from the normal one, nothing from the expired batch
-    expect(result.lines[0].picks.map((p) => [p.batchNo, p.qty])).toEqual([
-      ['PARA-NEAR', '30.000'],
-      ['PARA-MAIN', '10.000'],
+    expect(
+      result.lines[0].picks.map((p) => [p.batchNo, p.qty, p.reversed]),
+    ).toEqual([
+      ['PARA-NEAR', '30.000', false],
+      ['PARA-MAIN', '10.000', false],
     ]);
     expect(
       ledger.map((r) => [r.reason, r.refType, r.refId, r.qtyDelta.toString()]),
@@ -266,11 +294,7 @@ describe('DispenseVouchersService.issue', () => {
       ['DISPENSE', 'dispense_line', LINE_PARA, '-30'],
       ['DISPENSE', 'dispense_line', LINE_PARA, '-10'],
     ]);
-    const totalDelta = ledger.reduce(
-      (s, r) => s.add(r.qtyDelta),
-      new Prisma.Decimal(0),
-    );
-    expect(totalDelta.toString()).toBe('-40');
+    expect(sumDeltas(ledger)).toBe('-40');
     expect(lockBatches).toHaveBeenCalledWith(
       tx,
       expect.arrayContaining([BATCH.near, BATCH.main, BATCH.expired]),
@@ -351,5 +375,72 @@ describe('DispenseVouchersService.issue', () => {
     expect(tx.dispenseVoucher.update).toHaveBeenCalledTimes(1);
     expect(tx.outboxEvent.create).toHaveBeenCalledTimes(1);
     expect(tx.idempotencyKey.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DispenseVouchersService.cancel', () => {
+  it('cancels an ISSUED voucher: one reversal row per pick, balance restored, CANCELLED, no outbox event', async () => {
+    const { service, tx, ledger } = setup(
+      buildVoucher([{ id: LINE_PARA, item: PARA, qty: '40' }]),
+    );
+    await service.issue(
+      VOUCHER_ID,
+      { version: 1, witnessStaffId: null },
+      user,
+      'key-e',
+    );
+    expect(sumDeltas(ledger)).toBe('-40');
+    const issued = ledger.map((r) => r.id);
+
+    const result = await service.cancel(
+      VOUCHER_ID,
+      { version: 2, reason: 'Patient discharged' },
+      user,
+    );
+
+    // The balance is back where it started: the ledger nets to zero.
+    expect(sumDeltas(ledger)).toBe('0');
+    const reversals = ledger.filter((r) => r.reversalOf);
+    expect(
+      reversals.map((r) => [
+        r.reason,
+        r.refType,
+        r.refId,
+        r.qtyDelta.toString(),
+        r.reversalOf,
+      ]),
+    ).toEqual([
+      ['DISPENSE', 'dispense_voucher_cancel', LINE_PARA, '30', issued[0]],
+      ['DISPENSE', 'dispense_voucher_cancel', LINE_PARA, '10', issued[1]],
+    ]);
+    expect(result.status).toBe('CANCELLED');
+    expect(result.version).toBe(3);
+    expect(result.cancelReason).toBe('Patient discharged');
+    expect(result.lines[0].picks.every((p) => p.reversed)).toBe(true);
+    expect(tx.auditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'DISPENSE_VOUCHER_CANCELLED' }),
+    });
+    // Only the issue wrote an event: DispenseVoucherCancelled is OPEN.
+    expect(tx.outboxEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a DRAFT voucher without moving stock, and refuses a voucher that is already CANCELLED', async () => {
+    const { service, ledger } = setup(
+      buildVoucher([{ id: LINE_PARA, item: PARA, qty: '5' }]),
+    );
+
+    const result = await service.cancel(
+      VOUCHER_ID,
+      { version: 1, reason: 'Entered by mistake' },
+      user,
+    );
+    expect(result.status).toBe('CANCELLED');
+    expect(ledger).toHaveLength(0);
+
+    await expectRule(
+      service.cancel(VOUCHER_ID, { version: 2, reason: 'Again' }, user),
+      422,
+      'INVALID_STATE',
+    );
   });
 });

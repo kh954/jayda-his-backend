@@ -25,6 +25,7 @@
     "prisma:seed": "prisma db seed",
     "prisma:studio": "prisma studio",
     "openapi:export": "nest build && node dist/scripts/export-openapi.js",
+    "concurrency:issue": "tsx src/scripts/concurrency-issue.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

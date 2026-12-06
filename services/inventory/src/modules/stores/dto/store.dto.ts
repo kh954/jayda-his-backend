@@ -1,6 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+} from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 import { StoreType } from '../../../generated/prisma/client';
 
@@ -37,4 +44,24 @@ export class StorePageDto {
   @ApiProperty() page!: number;
   @ApiProperty() pageSize!: number;
   @ApiProperty() total!: number;
+}
+
+export class CreateStoreDto {
+  @ApiProperty({ example: 'Ward 2 floor stock' })
+  @IsString()
+  @Length(1, 100)
+  name!: string;
+
+  @ApiProperty({ enum: StoreType })
+  @IsEnum(StoreType)
+  storeType!: StoreType;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '1c9ec16d-ae2e-43d0-a221-7bd06a8ecc92',
+    description: 'The store that supplies this one (usually the main store)',
+  })
+  @IsOptional()
+  @IsUUID()
+  parentStoreId?: string;
 }

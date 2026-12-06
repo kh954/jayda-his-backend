@@ -19,6 +19,7 @@ import { nextNumber } from '../stock/number-sequence';
 import { dateOnly, qtyStr, todayUtc } from '../stock/stock.format';
 import { AvailableBatch, Pick, StockService } from '../stock/stock.service';
 import {
+  CancelDispenseVoucherDto,
   CreateDispenseVoucherDto,
   DispensePickDto,
   DispenseVoucherDto,
@@ -27,6 +28,11 @@ import {
 
 /** stock_ledger.ref_type of the rows written when a voucher line is issued. */
 export const DISPENSE_REF_TYPE = 'dispense_line';
+/**
+ * stock_ledger.ref_type of the reversal rows written when an ISSUED voucher is cancelled (decisions log #2).
+ * ref_id is the voucher LINE id, so two lines taking the same item and batch never collide on the unique key.
+ */
+export const CANCEL_REF_TYPE = 'dispense_voucher_cancel';
 
 const VOUCHER_INCLUDE = {
   store: true,
@@ -398,6 +404,158 @@ export class DispenseVouchersService {
     );
   }
 
+  /**
+   * Cancels a voucher (spec: CANCELLED from DRAFT or ISSUED), in ONE transaction with the voucher row locked.
+   * - DRAFT: status CANCELLED only (no stock moved yet).
+   * - ISSUED: one reversal stock_ledger row per DISPENSE row of the voucher (decisions log #2): reason DISPENSE,
+   *   positive qty, ref_type 'dispense_voucher_cancel', ref_id = the line id, reversal_of = the original row,
+   *   same store, batch and unit cost. Controlled lines need a witness and get a controlled_drug_log row per reversal.
+   * - Any other status: 422 INVALID_STATE.
+   * Audit row only: NO outbox event, because DispenseVoucherCancelled is still OPEN in the decisions log.
+   */
+  async cancel(
+    id: string,
+    dto: CancelDispenseVoucherDto,
+    user: AuthUser,
+  ): Promise<DispenseVoucherDto> {
+    const reason = dto.reason.trim();
+    if (reason.length < 3)
+      throw validationFailed('reason is required', [{ field: 'reason' }]);
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM dispense_voucher WHERE id = ${id}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw notFound('Dispense voucher', id);
+      const voucher = await tx.dispenseVoucher.findUnique({
+        where: { id },
+        include: VOUCHER_INCLUDE,
+      });
+      if (!voucher) throw notFound('Dispense voucher', id);
+      if (voucher.rowVersion !== dto.version) {
+        throw conflict(
+          'VERSION_STALE',
+          'The voucher was changed by someone else. Reload it and try again',
+          { currentVersion: voucher.rowVersion },
+        );
+      }
+      if (voucher.status !== 'DRAFT' && voucher.status !== 'ISSUED') {
+        throw businessRule(
+          'INVALID_STATE',
+          `Only a DRAFT or ISSUED voucher can be cancelled (status is ${voucher.status})`,
+        );
+      }
+
+      const wasIssued = voucher.status === 'ISSUED';
+      const reversals: {
+        lineId: string;
+        itemId: string;
+        batchId: string;
+        qty: string;
+        reversalOf: string;
+      }[] = [];
+      if (wasIssued) {
+        const controlledLineIds = new Set(
+          voucher.lines.filter((l) => l.item.controlled).map((l) => l.id),
+        );
+        const originals = await tx.stockLedger.findMany({
+          where: {
+            refType: DISPENSE_REF_TYPE,
+            refId: { in: voucher.lines.map((l) => l.id) },
+            reason: 'DISPENSE',
+            reversalOf: null,
+            reversedBy: null,
+          },
+          orderBy: [{ eventAt: 'asc' }, { id: 'asc' }],
+        });
+        if (
+          originals.some((o) => controlledLineIds.has(o.refId)) &&
+          !dto.witnessStaffId
+        ) {
+          throw businessRule(
+            'CONTROLLED_WITNESS_REQUIRED',
+            'A witness is required to return a controlled item to stock',
+            {
+              lineIds: [...controlledLineIds],
+            },
+          );
+        }
+        const now = new Date();
+        for (const o of originals) {
+          // Positive movement back into the same batch: no batch lock needed (stock only goes up).
+          const entry = await tx.stockLedger.create({
+            data: {
+              storeId: o.storeId,
+              itemId: o.itemId,
+              batchId: o.batchId,
+              qtyDelta: o.qtyDelta.neg(),
+              reason: 'DISPENSE',
+              refType: CANCEL_REF_TYPE,
+              refId: o.refId,
+              unitCost: o.unitCost,
+              eventAt: now,
+              enteredBy: user.sub,
+              note: reason.slice(0, 500),
+              reversalOf: o.id,
+            },
+          });
+          if (controlledLineIds.has(o.refId)) {
+            await tx.controlledDrugLog.create({
+              data: {
+                ledgerEntryId: entry.id,
+                witnessId: dto.witnessStaffId!,
+                patientId: voucher.patientId,
+                reason: `Cancel of dispense voucher ${voucher.voucherNo}`,
+              },
+            });
+          }
+          reversals.push({
+            lineId: o.refId,
+            itemId: o.itemId,
+            batchId: o.batchId,
+            qty: qtyStr(o.qtyDelta.neg()),
+            reversalOf: o.id,
+          });
+        }
+      }
+
+      const updated = await tx.dispenseVoucher.update({
+        where: { id },
+        data: {
+          status: 'CANCELLED',
+          cancelledBy: user.sub,
+          cancelledAt: new Date(),
+          cancelReason: reason.slice(0, 500),
+          rowVersion: { increment: 1 },
+        },
+        include: VOUCHER_INCLUDE,
+      });
+      await writeAudit(tx, {
+        actorUserId: user.sub,
+        actorRole: user.roles.join(','),
+        action: 'DISPENSE_VOUCHER_CANCELLED',
+        resourceType: 'dispense_voucher',
+        resourceId: id,
+        patientId: voucher.patientId,
+        outcome: 'SUCCESS',
+        detail: {
+          voucherNo: voucher.voucherNo,
+          fromStatus: voucher.status,
+          reason,
+          witnessStaffId: dto.witnessStaffId ?? null,
+          reversals,
+        },
+      });
+      // No writeOutbox: DispenseVoucherCancelled is OPEN (docs/inventory-spec.md section 10, "For billing-service").
+      return toVoucherDto(
+        updated,
+        await this.picksFor(
+          tx,
+          updated.lines.map((l) => l.id),
+        ),
+      );
+    });
+  }
+
   /** The batches taken for each line: the DISPENSE ledger rows of the line that are not reversals. */
   private async picksFor(
     client: Tx | PrismaService,
@@ -412,7 +570,10 @@ export class DispenseVouchersService {
         reason: 'DISPENSE',
         reversalOf: null,
       },
-      include: { batch: { select: { batchNo: true, expiryDate: true } } },
+      include: {
+        batch: { select: { batchNo: true, expiryDate: true } },
+        reversedBy: { select: { id: true } },
+      },
     });
     for (const r of rows) {
       const list = result.get(r.refId) ?? [];
@@ -422,6 +583,7 @@ export class DispenseVouchersService {
         batchNo: r.batch.batchNo,
         expiryDate: dateOnly(r.batch.expiryDate),
         qty: qtyStr(r.qtyDelta.neg()),
+        reversed: !!r.reversedBy,
       });
       result.set(r.refId, list);
     }
@@ -453,6 +615,9 @@ function toVoucherDto(
     status: v.status,
     issuedBy: v.issuedBy,
     issuedAt: v.issuedAt ? v.issuedAt.toISOString() : null,
+    cancelledBy: v.cancelledBy,
+    cancelledAt: v.cancelledAt ? v.cancelledAt.toISOString() : null,
+    cancelReason: v.cancelReason,
     createdAt: v.createdAt.toISOString(),
     version: v.rowVersion,
     lines: v.lines.map((l) => ({

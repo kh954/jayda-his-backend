@@ -118,6 +118,35 @@ export class IssueDispenseVoucherDto {
   witnessStaffId?: string | null;
 }
 
+export class CancelDispenseVoucherDto {
+  @ApiProperty({
+    example: 2,
+    description:
+      'The voucher version you read (409 VERSION_STALE if it changed)',
+  })
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @ApiProperty({
+    example: 'Patient discharged before administration',
+    description: 'Mandatory: why the voucher is cancelled',
+  })
+  @IsString()
+  @MaxLength(500)
+  reason!: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '3204c73b-aa68-4471-94e4-e21cdc3dbdb2',
+    description:
+      'ref platform.staff. Required when an ISSUED voucher with a controlled line is cancelled (controlled stock goes back)',
+  })
+  @IsOptional()
+  @IsUUID()
+  witnessStaffId?: string;
+}
+
 export class DispensePickDto {
   @ApiProperty({ format: 'uuid' }) ledgerEntryId!: string;
   @ApiProperty({ format: 'uuid' }) batchId!: string;
@@ -129,6 +158,11 @@ export class DispensePickDto {
     description: 'Quantity taken from this batch (positive)',
   })
   qty!: string;
+  @ApiProperty({
+    description:
+      'true when the voucher was cancelled and this pick was put back (a reversal row exists)',
+  })
+  reversed!: boolean;
 }
 
 export class DispenseLineDto {
@@ -171,6 +205,15 @@ export class DispenseVoucherDto {
   })
   issuedBy!: string | null;
   @ApiProperty({ type: String, nullable: true }) issuedAt!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    format: 'uuid',
+    description: 'ref platform.user_account',
+  })
+  cancelledBy!: string | null;
+  @ApiProperty({ type: String, nullable: true }) cancelledAt!: string | null;
+  @ApiProperty({ type: String, nullable: true }) cancelReason!: string | null;
   @ApiProperty({ example: '2026-12-06T08:00:00.000Z' }) createdAt!: string;
   @ApiProperty({
     example: 1,

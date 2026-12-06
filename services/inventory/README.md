@@ -38,23 +38,32 @@ npm run start:dev
 
 Test token: `POST /api/v1/inventory/dev/token` with `{"permissions":["inventory.item.read"]}`, then press **Authorize** in Swagger.
 
-## Endpoints (phase 1, block 1)
+## Endpoints (phase 1: all 18 P1 endpoints)
 
-All under `/api/v1/inventory`, bearer token required. Swagger at `/docs`, `openapi.json` committed. Demo: `postman/inventory-demo.postman_collection.json` (run the folder in order, or `npx newman run postman/inventory-demo.postman_collection.json`).
+All under `/api/v1/inventory`, bearer token required. Swagger at `/docs`, `openapi.json` committed. Demo: `postman/inventory-demo.postman_collection.json` (33 requests, run the folder in order, or `npx newman run postman/inventory-demo.postman_collection.json`). Concurrency check: `npm run concurrency:issue` (needs the service running).
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/items` | inventory.item.read | `q`, `category`, `familyId`, `controlled`, `active`, paging, `sort` |
 | GET | `/items/{id}` | inventory.item.read | With family, active barcodes, active unit conversions |
+| GET | `/items/by-barcode/{barcode}` | inventory.item.read | Exact match on an active barcode |
+| POST | `/items` | inventory.item.write | Idempotency-Key. Code unique (409 DUPLICATE), triggers by category, tracking rules |
+| PATCH | `/items/{id}` | inventory.item.write | `version` (409 VERSION_STALE). Code/baseUom locked once stock moved (422 ITEM_HAS_STOCK_MOVEMENTS) |
 | GET | `/stores` | inventory.stock.read | `storeType`, `active`, paging |
+| POST | `/stores` | inventory.store.write | Idempotency-Key. Name unique (409 DUPLICATE), parent must exist and be active |
 | POST | `/goods-receipts` | inventory.receive | Idempotency-Key. RECEIPT ledger rows, StockReceived |
 | GET | `/stock-balances` | inventory.stock.read | `storeId`, `itemId`, `category`, `nearExpiryDays` |
+| GET | `/items/{id}/stock` | inventory.stock.read | Per store and per batch, total and usable |
+| GET | `/batches` | inventory.stock.read | `itemId`, `storeId`, `expiringWithinDays`, `includeExpired`, paging |
+| GET | `/batch-suggestions` | inventory.stock.read | `itemId`, `storeId`, `qty`. FEFO pick, changes nothing |
 | GET | `/stock-ledger` | inventory.stock.read | `storeId`, `itemId`, `batchId`, `reason`, `refId`, `from`, `to`, paging |
+| POST | `/stock-adjustments` | inventory.stock.adjust | Idempotency-Key. ADJUST row, mandatory reason note, witness for controlled, never below zero |
 | POST | `/dispense-vouchers` | inventory.dispense.create | Idempotency-Key. DRAFT, number DV-nnnnnn |
-| GET | `/dispense-vouchers/{id}` | inventory.dispense.create | Lines with the batches picked (from the ledger) |
+| GET | `/dispense-vouchers/{id}` | inventory.dispense.create | Lines with the batches picked (from the ledger), `reversed` after a cancel |
 | POST | `/dispense-vouchers/{id}/issue` | inventory.dispense.issue | Idempotency-Key, `version`, `witnessStaffId`. 200. DISPENSE ledger rows, ItemDispensed |
+| POST | `/dispense-vouchers/{id}/cancel` | inventory.dispense.issue | `version`, `reason`, `witnessStaffId`. 200. DRAFT -> CANCELLED; ISSUED -> reversal rows, then CANCELLED. No event yet |
 
-Code layout: `src/modules/stock/` holds the shared `StockService` (`balances()` one GROUP BY over the ledger, `pickFefo()`, `lockBatches()`), the number sequence helper and the two stock read endpoints. Feature modules: `items`, `stores`, `goods-receipts`, `dispense-vouchers`.
+Code layout: `src/modules/stock/` holds the shared `StockService` (`balances()` one GROUP BY over the ledger, `pickFefo()`, `lockBatches()`, plus item stock, batches and batch suggestions), the number sequence helper and the stock read endpoints. Feature modules: `items`, `stores`, `goods-receipts`, `stock-adjustments`, `dispense-vouchers`. Scripts: `src/scripts/concurrency-issue.ts`.
 
 ## Migrations
 
@@ -93,6 +102,13 @@ The decisions that matter outside this service (ledger reasons, cancel reversal,
 7. **Every creating POST requires `Idempotency-Key`** (AGENTS.md), also `POST /dispense-vouchers` where the spec does not mark it. Without it: 400.
 8. **Issuer**: `dispense_voucher.issued_by` is the token's `staffId` (ref platform.staff). A token without a staffId cannot issue (403).
 9. **No outbox event for a DRAFT voucher** (none in the event catalogue); creation writes an audit row only.
+10. **Batch suggestions** run the same `pickFefo()` as issue on the current balances but take no lock, so the real issue can pick differently if stock moved in between. Not enough stock gives the same 422 as issue.
+11. **`GET /batches`** without `storeId` lists every batch (the batch master) with its balance in all stores, zero included; with `storeId` only batches held in that store. Expired batches are hidden unless `includeExpired=true`.
+12. **Expiry comparisons use the app's UTC date** (`todayUtc()`), passed into SQL, not the database's `CURRENT_DATE`, so FEFO, balances and batch lists agree on what "expired" means.
+13. **Cancel takes no Idempotency-Key**: it is not a creating POST, and repeating it is already safe (the second call gets 409 VERSION_STALE or 422 INVALID_STATE, and `reversal_of` is unique).
+14. **Stores**: names are unique ignoring case (checked in the service; the table has no unique index).
+15. **Item PATCH** compares sent values with stored ones and changes only the differing fields; the update has `row_version` in its WHERE, so a concurrent update loses with 409 instead of overwriting.
+16. **Concurrency script** (`npm run concurrency:issue`): sets the cannula in the pharmacy to exactly 1 (stock adjustment), creates two vouchers for 1 each, issues both at the same time, prints the winner and the final balance (must be 0), then cancels the winner so the stock is back to 1 (`--keep` to skip). Exit code 0 on success.
 
 ## Rules (short version)
 Never commit `.env`. Never `prisma db push` on a shared database. Cross-service references are plain UUID columns (no foreign key) and go in `docs/reference-register.md`. Errors: throw the helpers from `app.exception.ts`. Full rules: `docs/DEVELOPER_GUIDE.md`.

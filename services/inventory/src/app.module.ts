@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module';
 import { DispenseVouchersModule } from './modules/dispense-vouchers/dispense-vouchers.module';
 import { GoodsReceiptsModule } from './modules/goods-receipts/goods-receipts.module';
 import { ItemsModule } from './modules/items/items.module';
+import { StockAdjustmentsModule } from './modules/stock-adjustments/stock-adjustments.module';
 import { StockModule } from './modules/stock/stock.module';
 import { StoresModule } from './modules/stores/stores.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -26,6 +27,7 @@ const devOnly = process.env.NODE_ENV === 'development' ? [DevModule] : [];
     StoresModule,
     StockModule,
     GoodsReceiptsModule,
+    StockAdjustmentsModule,
     DispenseVouchersModule,
   ],
 })

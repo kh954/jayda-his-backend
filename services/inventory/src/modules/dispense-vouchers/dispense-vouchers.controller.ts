@@ -25,6 +25,7 @@ import { ApiStandardErrors } from '../../common/errors/api-standard-errors.decor
 import type { AuthUser } from '../../common/guards/auth.types';
 import { DispenseVouchersService } from './dispense-vouchers.service';
 import {
+  CancelDispenseVoucherDto,
   CreateDispenseVoucherDto,
   DispenseVoucherDto,
   IssueDispenseVoucherDto,
@@ -115,5 +116,35 @@ export class DispenseVouchersController {
     @IdempotencyKey() key?: string,
   ): Promise<DispenseVoucherDto> {
     return this.vouchers.issue(id, dto, user, key);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @RequirePermission('inventory.dispense.issue')
+  @ApiOperation({
+    summary: 'Cancel a dispense voucher',
+    description:
+      'Permission: inventory.dispense.issue. Body: the version you read, a mandatory reason, and witnessStaffId when an ISSUED voucher has a controlled line. ' +
+      'DRAFT: becomes CANCELLED, no stock moves. ISSUED: every DISPENSE ledger row of the voucher gets a reversal row (reason DISPENSE, positive qty, ' +
+      "ref_type 'dispense_voucher_cancel', ref_id = the line id, reversal_of = the original row), so the stock goes back to the same batches; " +
+      'controlled reversals get a controlled_drug_log row; then CANCELLED. Version + 1, audit row. ' +
+      'No outbox event yet (DispenseVoucherCancelled is OPEN in the decisions log). Any other status: 422 INVALID_STATE. Stale version: 409 VERSION_STALE.',
+  })
+  @ApiParam({
+    name: 'id',
+    format: 'uuid',
+    example: '85558dcb-50cc-4527-8903-a725f076cdde',
+  })
+  @ApiOkResponse({
+    type: DispenseVoucherDto,
+    description: 'The voucher, status CANCELLED; picks show reversed = true',
+  })
+  @ApiStandardErrors(400, 401, 403, 404, 409, 422, 500)
+  cancel(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: CancelDispenseVoucherDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<DispenseVoucherDto> {
+    return this.vouchers.cancel(id, dto, user);
   }
 }

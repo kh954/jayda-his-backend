@@ -45,7 +45,8 @@
 | SPECIALTY_INACTIVE, CLINIC_INACTIVE, DOCTOR_INACTIVE, DOCTOR_NOT_IN_CLINIC | 422 BUSINESS_RULE | Outpatient setup: the specialty, clinic or doctor is switched off, or the doctor does not work in that clinic |
 | SESSION_TOO_SHORT, SCHEDULE_BLOCKED, SLOT_OUTSIDE_WAITLIST | 422 BUSINESS_RULE | Outpatient: a session shorter than one slot; unblocking a slot the schedule closed (change the schedule instead); booking a waitlisted patient outside the clinic, doctor or days asked for |
 | INSUFFICIENT_STOCK | 422 BUSINESS_RULE | Inventory: cannot cover the quantity |
-| BATCH_EXPIRED | 422 BUSINESS_RULE | Inventory: only expired batches available |
+| BATCH_EXPIRED | 422 BUSINESS_RULE | Inventory: only expired batches available, or a goods receipt line whose batch is already expired |
+| BATCH_EXPIRY_MISMATCH | 422 BUSINESS_RULE | Inventory: goods receipt into an existing batch with a different expiry date (`details`: batchNo, existing and requested expiry) |
 | CONTROLLED_WITNESS_REQUIRED | 422 BUSINESS_RULE | Controlled item without a witness |
 | NOTHING_TO_UPDATE | 422 BUSINESS_RULE | An update request with no field to change (any service may reuse it) |
 | SELF_ACTION_NOT_ALLOWED | 422 BUSINESS_RULE | Platform: acting on your own account, roles, staff record or break-glass grant |

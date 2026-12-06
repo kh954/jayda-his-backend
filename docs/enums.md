@@ -40,7 +40,13 @@ For a column the PDF does **not** define: pick simple values, add them to this f
 | StayStatus | PLANNED, ADMITTED, CLINICALLY_DISCHARGED, FIN_CLEARED, DEPARTED, CANCELLED |
 | RoomUnit | WARD, SUITE, NURSERY |
 | BedStatus | VACANT, OCCUPIED, AWAITING_EXIT, CLEANING, BLOCKED |
-| *Not defined* | visit status, couple status, payer type, episode type (IVF cycle or pregnancy: the PDF says "an IVF cycle or a pregnancy"), marital status, blood group |
+| *Added by access (not defined in the PDF)* | |
+| MaritalStatus | SINGLE, MARRIED, DIVORCED, WIDOWED |
+| BloodGroup | A_POS, A_NEG, B_POS, B_NEG, AB_POS, AB_NEG, O_POS, O_NEG |
+| CoupleStatus | ACTIVE, INACTIVE (proposed by access) |
+| VisitStatus | OPEN, CLOSED (proposed by access) |
+| PayerType | CASH, COMPANY, SYNDICATE, INSURER (proposed by access) |
+| *Still not defined* | episode type: access does not create it; `visit.ivf_cycle_id` and `visit.pregnancy_episode_id` are separate columns (at most one set) |
 
 ## outpatient
 

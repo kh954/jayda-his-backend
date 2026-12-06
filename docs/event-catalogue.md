@@ -37,6 +37,19 @@ Source: the architecture plan's event table. When a payload is agreed, fill the 
 | DocumentRendered | platform | the requesting service, analytics | documentId, templateCode, templateVersion, subjectType, subjectId, fileId, occurredAt |
 | NotificationSent, NotificationFailed | platform | the requesting service | notificationId, channel, templateCode, requestedByService, error (failed only), occurredAt |
 
+### Access: payloads as implemented (schema_version 1)
+
+| Event | Payload fields |
+|---|---|
+| PatientRegistered | patientId, mrn, fullNameAr, fullNameEn, occurredAt |
+| PatientMerged | keptId, mergedId, keptMrn, mergedMrn, occurredAt |
+| VisitOpened | visitId, patientId, visitType, specialtyId, attendingStaffId, payerType, payerContractId, priceTierId, appointmentId, ivfCycleId, pregnancyEpisodeId, openedAt |
+| PatientAdmitted | stayId, visitId, patientId, bedId, bedCode, roomId, roomCode, admittedAt |
+| PatientTransferred | stayId, visitId, patientId, reason, fromBedId, fromRoomId, fromRoomCode, toBedId, toRoomId, toRoomCode, transferredAt |
+| PatientDeparted | stayId, visitId, patientId, bedId, roomId, roomCode, admittedAt, departedAt |
+
+Access writes no event for plain updates, closing a visit, or bed status changes, because the catalogue above does not list them.
+
 ## Rules
 - Event names are PascalCase past tense, never renamed. A change of payload shape means a new `schema_version`.
 - One event per business fact. Write it in the same transaction as the change, never after.

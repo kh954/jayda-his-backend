@@ -27,7 +27,9 @@ In this phase a service accepts the ID as given. Checking that it exists happens
 | fertility | `ivf_cycle.package_id`, `ivf_stage.billing_service_id` | billing package, service |
 | fertility | lead, performed-by, witnessed-by staff columns | platform.staff |
 | inventory | `dispense_voucher.patient_id`, `visit_id`, `controlled_drug_log.patient_id` | access patient, visit |
-| inventory | issuer, receiver, witness, entered-by columns | platform staff, user account |
+| inventory | `dispense_voucher.issued_by`, `dispense_voucher.received_by`, `controlled_drug_log.witness_id` | platform.staff (to confirm with platform owner) |
+| inventory | `stock_ledger.entered_by`, `goods_receipt.received_by`, `dispense_voucher.cancelled_by` | platform.user_account (to confirm with platform owner) |
+| inventory (backlog) | `requisition.requested_by`, `approved_by`, `received_by` | platform staff or user account (to confirm with platform owner) |
 | billing | `patient_account.patient_id`, `visit_id`, `ivf_cycle_id` | access patient and visit, fertility cycle |
 | billing | `price_list_item.item_id`, `pricing_rule.item_id`, `charge.item_id`, `item_cost_snapshot.item_id` | inventory.item |
 | billing | `supplier_invoice.supplier_id` | inventory.supplier |

@@ -1,0 +1,4019 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/v1/inventory/health": {
+      "get": {
+        "description": "Public. Returns 200 when the service and its database answer, 503 otherwise.",
+        "operationId": "HealthController_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "status": "ok",
+                    "service": "inventory-service",
+                    "database": "up",
+                    "time": "2026-12-02T10:00:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Service health",
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/api/v1/inventory/dev/token": {
+      "post": {
+        "operationId": "DevTokenController_issue",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "DEV ONLY: get a test token with the permissions you ask for",
+        "tags": [
+          "Development"
+        ]
+      }
+    },
+    "/api/v1/inventory/items": {
+      "get": {
+        "description": "Permission: inventory.item.read. `q` searches code, legacy code, Arabic and English name, generic name (contains, case-insensitive) and matches a barcode exactly. Filters: category, familyId, controlled, active. Paged (pageSize max 100), sort by code (default), nameEn, nameAr, createdAt.",
+        "operationId": "ItemsController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "Comma separated, prefix - for descending. Fields: code, nameEn, nameAr, createdAt. Default: code",
+            "schema": {
+              "example": "nameEn",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Search in code, legacy code, Arabic and English name, generic name, and exact barcode",
+            "schema": {
+              "maxLength": 100,
+              "example": "para",
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRUG",
+                "ANESTHETIC",
+                "SUPPLY",
+                "DISINFECTANT",
+                "IMPLANT",
+                "REAGENT"
+              ]
+            }
+          },
+          {
+            "name": "familyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "controlled",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "active",
+            "required": false,
+            "in": "query",
+            "description": "Omit to list active and inactive items",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List items",
+        "tags": [
+          "Items"
+        ]
+      },
+      "post": {
+        "description": "Permission: inventory.item.write. Idempotency-Key header required. Code is unique (409 DUPLICATE). baseUom must be one of PCS, ML, MG, G, VIAL, AMPULE, TABLET, STRIP, BOX. Triggers default by category: DRUG and ANESTHETIC -> DISPENSE, SUPPLY, DISINFECTANT, IMPLANT, REAGENT -> USAGE. A controlled item must require a batch, and an item that requires an expiry must require a batch (400 otherwise); requiresBatch defaults to true for both. Unknown familyId: 404. Writes an audit row. Returns version 1.",
+        "operationId": "ItemsController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per item creation, e.g. a UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an item",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/api/v1/inventory/items/by-barcode/{barcode}": {
+      "get": {
+        "description": "Permission: inventory.item.read. Exact match on an active barcode (tablets, scanners). Same body as GET /items/{id}. 404 when no active barcode matches.",
+        "operationId": "ItemsController_byBarcode",
+        "parameters": [
+          {
+            "name": "barcode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "example": "6220000000011",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetailDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Find an item by barcode",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/api/v1/inventory/items/{id}": {
+      "get": {
+        "description": "Permission: inventory.item.read. Includes the family, active barcodes and active unit conversions.",
+        "operationId": "ItemsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get one item",
+        "tags": [
+          "Items"
+        ]
+      },
+      "patch": {
+        "description": "Permission: inventory.item.write. Send `version` and only the fields that change. Stale version: 409 VERSION_STALE. Code and baseUom cannot change once the item has any stock_ledger row: 422 ITEM_HAS_STOCK_MOVEMENTS. New code already used: 409 DUPLICATE. Same tracking rules as create (400). Nothing changes: 422 NOTHING_TO_UPDATE. Deactivate with active=false (no hard deletes). Returns version + 1.",
+        "operationId": "ItemsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update an item",
+        "tags": [
+          "Items"
+        ]
+      }
+    },
+    "/api/v1/inventory/stores": {
+      "get": {
+        "description": "Permission: inventory.stock.read. Filters: storeType, active. Paged (pageSize max 100), ordered by name.",
+        "operationId": "StoresController_list",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "Comma separated fields, prefix - for descending. Example: name,-createdAt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MAIN",
+                "PHARMACY",
+                "OR",
+                "FLOOR",
+                "NURSERY"
+              ]
+            }
+          },
+          {
+            "name": "active",
+            "required": false,
+            "in": "query",
+            "description": "Omit to list active and inactive stores",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorePageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List stores",
+        "tags": [
+          "Stores"
+        ]
+      },
+      "post": {
+        "description": "Permission: inventory.store.write. Idempotency-Key header required. Types: MAIN, PHARMACY, OR, FLOOR, NURSERY. Name unique among stores, ignoring case (409 DUPLICATE). parentStoreId must exist (404) and be active (422 INVALID_STATE). Writes an audit row.",
+        "operationId": "StoresController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per store creation, e.g. a UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStoreDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a store",
+        "tags": [
+          "Stores"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock-balances": {
+      "get": {
+        "description": "Permission: inventory.stock.read. Stock is never stored: each row is the sum of stock_ledger.qty_delta for one store, item and batch. Rows whose sum is 0 are left out. Ordered by store, item code, expiry (no expiry last). Not paged (one row per batch held).",
+        "operationId": "StockController_balances",
+        "parameters": [
+          {
+            "name": "storeId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "example": "7d834340-6202-48c1-b90e-7c08dfd834d4",
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d",
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRUG",
+                "ANESTHETIC",
+                "SUPPLY",
+                "DISINFECTANT",
+                "IMPLANT",
+                "REAGENT"
+              ]
+            }
+          },
+          {
+            "name": "nearExpiryDays",
+            "required": false,
+            "in": "query",
+            "description": "Only batches expiring within this many days (expired batches included)",
+            "schema": {
+              "minimum": 0,
+              "maximum": 3650,
+              "example": 30,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StockBalanceDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stock balances per store, item and batch",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock-ledger": {
+      "get": {
+        "description": "Permission: inventory.stock.read. Every stock movement, newest first. Filter by store, item, batch, reason, source line (refId) and event time. Paged (pageSize max 100).",
+        "operationId": "StockController_ledger",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "Comma separated fields, prefix - for descending. Example: name,-createdAt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "batchId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "reason",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "RECEIPT",
+                "USAGE",
+                "DISPENSE",
+                "TRANSFER_IN",
+                "TRANSFER_OUT",
+                "ADJUST",
+                "RETURN",
+                "WASTE",
+                "COUNT_VARIANCE",
+                "OPENING_BALANCE"
+              ]
+            }
+          },
+          {
+            "name": "refId",
+            "required": false,
+            "in": "query",
+            "description": "Source document line, e.g. a dispense_line or goods_receipt_line id",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "event_at from (ISO 8601)",
+            "schema": {
+              "example": "2026-12-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "event_at to (ISO 8601)",
+            "schema": {
+              "example": "2026-12-31T23:59:59Z",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockLedgerPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stock ledger entries (append-only)",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/v1/inventory/items/{id}/stock": {
+      "get": {
+        "description": "Permission: inventory.stock.read. Sums of stock_ledger for the item, grouped by store, then by batch (expired batches included and flagged). totalQty counts everything held; usableQty leaves expired batches out. 404 if the item does not exist.",
+        "operationId": "StockController_itemStock",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemStockDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stock of one item, per store and per batch",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/v1/inventory/batches": {
+      "get": {
+        "description": "Permission: inventory.stock.read. Without storeId: every batch, qty = balance in all stores. With storeId: only batches held in that store, qty = balance there. expiringWithinDays keeps batches expiring within N days; expired batches are left out unless includeExpired=true. Ordered by expiry (no expiry last). Paged.",
+        "operationId": "StockController_batches",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "Comma separated fields, prefix - for descending. Example: name,-createdAt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d",
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": false,
+            "in": "query",
+            "description": "Only batches held in this store (non-zero balance there); qty is then the store balance",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "expiringWithinDays",
+            "required": false,
+            "in": "query",
+            "description": "Only batches whose expiry is within this many days",
+            "schema": {
+              "minimum": 0,
+              "maximum": 3650,
+              "example": 30,
+              "type": "number"
+            }
+          },
+          {
+            "name": "includeExpired",
+            "required": false,
+            "in": "query",
+            "description": "Include batches already expired",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List batches",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/v1/inventory/batch-suggestions": {
+      "get": {
+        "description": "Permission: inventory.stock.read. Runs the same pick as dispense issue on the current balances of the item in the store: expired batches skipped, earliest expiry first, batches without expiry last. Changes nothing and locks nothing. Not enough usable stock: 422 INSUFFICIENT_STOCK (only expired stock: 422 BATCH_EXPIRED). Unknown item or store: 404.",
+        "operationId": "StockController_suggestions",
+        "parameters": [
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d",
+              "type": "string"
+            }
+          },
+          {
+            "name": "storeId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "example": "7d834340-6202-48c1-b90e-7c08dfd834d4",
+              "type": "string"
+            }
+          },
+          {
+            "name": "qty",
+            "required": true,
+            "in": "query",
+            "description": "Decimal string in the base unit, > 0",
+            "schema": {
+              "example": "40",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchSuggestionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Suggest batches for a quantity (first-expiring-first)",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/v1/inventory/goods-receipts": {
+      "post": {
+        "description": "Permission: inventory.receive. Idempotency-Key header required (a repeat returns the first response and writes nothing). In one transaction: creates the batch or reuses it (an existing batch must have the same expiry, else 422 BATCH_EXPIRY_MISMATCH), writes the receipt (number GR-nnnnnn), its lines, one RECEIPT stock_ledger row per line, a controlled_drug_log row per controlled line, an audit row and the StockReceived outbox event. Items that need a batch or an expiry must send batchNo / expiryDate (400 otherwise); other items go into their DEFAULT batch. A batch that is already expired is refused (422 BATCH_EXPIRED). Controlled items need witnessStaffId (422 CONTROLLED_WITNESS_REQUIRED). Supplier, store or item inactive: 422 INVALID_STATE.",
+        "operationId": "GoodsReceiptsController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per receipt, e.g. a UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGoodsReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsReceiptDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Receive goods into a store",
+        "tags": [
+          "Goods receipts"
+        ]
+      }
+    },
+    "/api/v1/inventory/stock-adjustments": {
+      "post": {
+        "description": "Permission: inventory.stock.adjust. Idempotency-Key header required. Writes one stock_ledger row with reason ADJUST (ref_type stock_adjustment, note = reasonNote, unit cost = the batch cost) and an audit row, in one transaction. reasonNote is mandatory; qtyDelta is a signed decimal string, not 0 (400). Controlled items need witnessStaffId (422 CONTROLLED_WITNESS_REQUIRED) and get a controlled_drug_log row. A negative qtyDelta locks the batch and cannot make its balance in the store negative (422 INSUFFICIENT_STOCK). Store inactive: 422 INVALID_STATE. No outbox event in phase 1.",
+        "operationId": "StockAdjustmentsController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per adjustment, e.g. a UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStockAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockAdjustmentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Adjust the stock of one batch in one store",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispense-vouchers": {
+      "post": {
+        "description": "Permission: inventory.dispense.create. Idempotency-Key header required. Creates the voucher (number DV-nnnnnn from the local sequence) with status DRAFT and version 1, and an audit row. No stock moves until issue. Each line: item, qty in the base unit, optional batchId (the batch must belong to the item). Store or item inactive: 422 INVALID_STATE.",
+        "operationId": "DispenseVouchersController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per voucher, e.g. a UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDispenseVoucherDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispenseVoucherDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a DRAFT dispense voucher",
+        "tags": [
+          "Dispense vouchers"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispense-vouchers/{id}": {
+      "get": {
+        "description": "Permission: inventory.dispense.create. Each line lists the batches actually taken (from stock_ledger) once the voucher is issued.",
+        "operationId": "DispenseVouchersController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "85558dcb-50cc-4527-8903-a725f076cdde",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispenseVoucherDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a dispense voucher with its lines",
+        "tags": [
+          "Dispense vouchers"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispense-vouchers/{id}/issue": {
+      "post": {
+        "description": "Permission: inventory.dispense.issue. Idempotency-Key header required (a repeat returns the first response and writes nothing). Body: the version you read, and witnessStaffId when any line is controlled. In one transaction: locks the voucher, locks the batches in id order, picks first-expiring-first per line (expired batches skipped, batches without expiry last, or only the requested batch), writes one negative DISPENSE stock_ledger row per batch taken, a controlled_drug_log row per controlled pick, sets ISSUED (issuer = token staffId, version + 1), writes the audit row and the ItemDispensed event. Phase 1 does not check item.deductTrigger. Errors: 409 VERSION_STALE / IDEMPOTENCY_MISMATCH, 422 INVALID_STATE, INSUFFICIENT_STOCK, BATCH_EXPIRED, CONTROLLED_WITNESS_REQUIRED.",
+        "operationId": "DispenseVouchersController_issue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "85558dcb-50cc-4527-8903-a725f076cdde",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per issue attempt, e.g. a UUID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueDispenseVoucherDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The voucher, status ISSUED, with the batches picked per line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispenseVoucherDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Issue a DRAFT voucher: stock leaves the store",
+        "tags": [
+          "Dispense vouchers"
+        ]
+      }
+    },
+    "/api/v1/inventory/dispense-vouchers/{id}/cancel": {
+      "post": {
+        "description": "Permission: inventory.dispense.issue. Body: the version you read, a mandatory reason, and witnessStaffId when an ISSUED voucher has a controlled line. DRAFT: becomes CANCELLED, no stock moves. ISSUED: every DISPENSE ledger row of the voucher gets a reversal row (reason DISPENSE, positive qty, ref_type 'dispense_voucher_cancel', ref_id = the line id, reversal_of = the original row), so the stock goes back to the same batches; controlled reversals get a controlled_drug_log row; then CANCELLED. Version + 1, audit row. No outbox event yet (DispenseVoucherCancelled is OPEN in the decisions log). Any other status: 422 INVALID_STATE. Stale version: 409 VERSION_STALE.",
+        "operationId": "DispenseVouchersController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "85558dcb-50cc-4527-8903-a725f076cdde",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDispenseVoucherDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The voucher, status CANCELLED; picks show reversed = true",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispenseVoucherDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED: the request does not match the expected shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHENTICATED: missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: the token lacks the required permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: the record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT: stale version, duplicate value or idempotency key reused with another request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "BUSINESS_RULE: a domain rule refused the action (see reason)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "INTERNAL: unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel a dispense voucher",
+        "tags": [
+          "Dispense vouchers"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "inventory-service",
+    "description": "",
+    "version": "1.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "DevTokenDto": {
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "example": [
+              "example.read"
+            ],
+            "description": "Permission codes to put in the token",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roles": {
+            "example": [
+              "ADMIN"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sub": {
+            "type": "string",
+            "description": "Optional. Defaults to the seed admin user",
+            "example": "9eb42ccf-428f-4de0-847d-0095bc557299"
+          },
+          "staffId": {
+            "type": "string",
+            "description": "Optional. Defaults to the seed admin staff",
+            "example": "c23a7cf2-e172-462c-8556-f6261980e72b"
+          }
+        },
+        "required": [
+          "permissions"
+        ]
+      },
+      "ItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "DRG-0001"
+          },
+          "legacyCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "familyId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "nameAr": {
+            "type": "string",
+            "example": "باراسيتامول ٥٠٠ مجم"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "Paracetamol 500 mg"
+          },
+          "genericName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Paracetamol"
+          },
+          "category": {
+            "enum": [
+              "DRUG",
+              "ANESTHETIC",
+              "SUPPLY",
+              "DISINFECTANT",
+              "IMPLANT",
+              "REAGENT"
+            ],
+            "type": "string"
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true,
+            "example": "500 mg"
+          },
+          "sizeSpec": {
+            "type": "string",
+            "nullable": true,
+            "example": "20G"
+          },
+          "baseUom": {
+            "type": "string",
+            "example": "TABLET"
+          },
+          "controlled": {
+            "type": "boolean"
+          },
+          "requiresBatch": {
+            "type": "boolean"
+          },
+          "requiresExpiry": {
+            "type": "boolean"
+          },
+          "deductTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string"
+          },
+          "billTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "row_version, send it back on updates"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "legacyCode",
+          "familyId",
+          "nameAr",
+          "nameEn",
+          "genericName",
+          "category",
+          "strength",
+          "sizeSpec",
+          "baseUom",
+          "controlled",
+          "requiresBatch",
+          "requiresExpiry",
+          "deductTrigger",
+          "billTrigger",
+          "active",
+          "version"
+        ]
+      },
+      "ItemPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemDto"
+            }
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "ErrorResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 422
+          },
+          "code": {
+            "type": "string",
+            "example": "BUSINESS_RULE",
+            "enum": [
+              "UNAUTHENTICATED",
+              "FORBIDDEN",
+              "VALIDATION_FAILED",
+              "NOT_FOUND",
+              "CONFLICT",
+              "BUSINESS_RULE",
+              "INTERNAL"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "example": "INSUFFICIENT_STOCK"
+          },
+          "message": {
+            "type": "string",
+            "example": "Not enough stock to issue line 2"
+          },
+          "details": {
+            "type": "object",
+            "description": "Extra information, for example the invalid fields"
+          },
+          "correlationId": {
+            "type": "string",
+            "description": "Same value as the X-Request-Id header"
+          }
+        },
+        "required": [
+          "statusCode",
+          "code",
+          "message",
+          "correlationId"
+        ]
+      },
+      "ItemFamilyRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nameAr",
+          "nameEn"
+        ]
+      },
+      "ItemBarcodeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "barcode": {
+            "type": "string",
+            "example": "6220000000011"
+          }
+        },
+        "required": [
+          "id",
+          "barcode"
+        ]
+      },
+      "UnitConversionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromUom": {
+            "type": "string",
+            "example": "BOX"
+          },
+          "toUom": {
+            "type": "string",
+            "example": "TABLET"
+          },
+          "factor": {
+            "type": "string",
+            "example": "20.000000",
+            "description": "1 fromUom = factor toUom (decimal string)"
+          }
+        },
+        "required": [
+          "id",
+          "fromUom",
+          "toUom",
+          "factor"
+        ]
+      },
+      "ItemDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "DRG-0001"
+          },
+          "legacyCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "familyId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "nameAr": {
+            "type": "string",
+            "example": "باراسيتامول ٥٠٠ مجم"
+          },
+          "nameEn": {
+            "type": "string",
+            "example": "Paracetamol 500 mg"
+          },
+          "genericName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Paracetamol"
+          },
+          "category": {
+            "enum": [
+              "DRUG",
+              "ANESTHETIC",
+              "SUPPLY",
+              "DISINFECTANT",
+              "IMPLANT",
+              "REAGENT"
+            ],
+            "type": "string"
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true,
+            "example": "500 mg"
+          },
+          "sizeSpec": {
+            "type": "string",
+            "nullable": true,
+            "example": "20G"
+          },
+          "baseUom": {
+            "type": "string",
+            "example": "TABLET"
+          },
+          "controlled": {
+            "type": "boolean"
+          },
+          "requiresBatch": {
+            "type": "boolean"
+          },
+          "requiresExpiry": {
+            "type": "boolean"
+          },
+          "deductTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string"
+          },
+          "billTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "row_version, send it back on updates"
+          },
+          "family": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ItemFamilyRefDto"
+              }
+            ]
+          },
+          "barcodes": {
+            "description": "Active barcodes",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemBarcodeDto"
+            }
+          },
+          "unitConversions": {
+            "description": "Active unit conversions",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitConversionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "legacyCode",
+          "familyId",
+          "nameAr",
+          "nameEn",
+          "genericName",
+          "category",
+          "strength",
+          "sizeSpec",
+          "baseUom",
+          "controlled",
+          "requiresBatch",
+          "requiresExpiry",
+          "deductTrigger",
+          "billTrigger",
+          "active",
+          "version",
+          "family",
+          "barcodes",
+          "unitConversions"
+        ]
+      },
+      "CreateItemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "DRG-0100",
+            "description": "Unique. Letters, digits, dot, dash, underscore; max 30"
+          },
+          "legacyCode": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "BS-10023",
+            "description": "Code in the old system"
+          },
+          "familyId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "628377a2-b8e2-4090-906c-7511848d2542"
+          },
+          "nameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "إيبوبروفين ٤٠٠ مجم"
+          },
+          "nameEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "Ibuprofen 400 mg"
+          },
+          "genericName": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "Ibuprofen"
+          },
+          "category": {
+            "enum": [
+              "DRUG",
+              "ANESTHETIC",
+              "SUPPLY",
+              "DISINFECTANT",
+              "IMPLANT",
+              "REAGENT"
+            ],
+            "type": "string"
+          },
+          "strength": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "400 mg"
+          },
+          "sizeSpec": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "20G"
+          },
+          "baseUom": {
+            "type": "string",
+            "enum": [
+              "PCS",
+              "ML",
+              "MG",
+              "G",
+              "VIAL",
+              "AMPULE",
+              "TABLET",
+              "STRIP",
+              "BOX"
+            ],
+            "example": "TABLET",
+            "description": "Base unit: every quantity of this item is in this unit"
+          },
+          "controlled": {
+            "type": "boolean",
+            "default": false
+          },
+          "requiresBatch": {
+            "type": "boolean",
+            "description": "Default: true for controlled items or items that require an expiry, else false"
+          },
+          "requiresExpiry": {
+            "type": "boolean",
+            "default": false
+          },
+          "deductTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string",
+            "description": "Default by category: DRUG and ANESTHETIC -> DISPENSE, others -> USAGE"
+          },
+          "billTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string",
+            "description": "Default by category: DRUG and ANESTHETIC -> DISPENSE, others -> USAGE"
+          }
+        },
+        "required": [
+          "code",
+          "nameAr",
+          "nameEn",
+          "category",
+          "baseUom"
+        ]
+      },
+      "UpdateItemDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "example": 1,
+            "description": "The item version you read (409 VERSION_STALE if it changed)"
+          },
+          "code": {
+            "type": "string",
+            "example": "DRG-0100",
+            "description": "Cannot change once the item has stock movements"
+          },
+          "legacyCode": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50
+          },
+          "familyId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "nameAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "nameEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "genericName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          },
+          "category": {
+            "enum": [
+              "DRUG",
+              "ANESTHETIC",
+              "SUPPLY",
+              "DISINFECTANT",
+              "IMPLANT",
+              "REAGENT"
+            ],
+            "type": "string"
+          },
+          "strength": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50
+          },
+          "sizeSpec": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50
+          },
+          "baseUom": {
+            "type": "string",
+            "enum": [
+              "PCS",
+              "ML",
+              "MG",
+              "G",
+              "VIAL",
+              "AMPULE",
+              "TABLET",
+              "STRIP",
+              "BOX"
+            ],
+            "description": "Cannot change once the item has stock movements"
+          },
+          "controlled": {
+            "type": "boolean"
+          },
+          "requiresBatch": {
+            "type": "boolean"
+          },
+          "requiresExpiry": {
+            "type": "boolean"
+          },
+          "deductTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string"
+          },
+          "billTrigger": {
+            "enum": [
+              "USAGE",
+              "DISPENSE"
+            ],
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Switch the item off or on (no hard deletes)"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "StoreDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Pharmacy"
+          },
+          "storeType": {
+            "enum": [
+              "MAIN",
+              "PHARMACY",
+              "OR",
+              "FLOOR",
+              "NURSERY"
+            ],
+            "type": "string"
+          },
+          "parentStoreId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "storeType",
+          "parentStoreId",
+          "active",
+          "version"
+        ]
+      },
+      "StorePageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreDto"
+            }
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "CreateStoreDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "Ward 2 floor stock"
+          },
+          "storeType": {
+            "enum": [
+              "MAIN",
+              "PHARMACY",
+              "OR",
+              "FLOOR",
+              "NURSERY"
+            ],
+            "type": "string"
+          },
+          "parentStoreId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "1c9ec16d-ae2e-43d0-a221-7bd06a8ecc92",
+            "description": "The store that supplies this one (usually the main store)"
+          }
+        },
+        "required": [
+          "name",
+          "storeType"
+        ]
+      },
+      "StockBalanceDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeName": {
+            "type": "string",
+            "example": "Pharmacy"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemCode": {
+            "type": "string",
+            "example": "DRG-0001"
+          },
+          "itemNameEn": {
+            "type": "string",
+            "example": "Paracetamol 500 mg"
+          },
+          "category": {
+            "enum": [
+              "DRUG",
+              "ANESTHETIC",
+              "SUPPLY",
+              "DISINFECTANT",
+              "IMPLANT",
+              "REAGENT"
+            ],
+            "type": "string"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2601"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2028-05-29",
+            "description": "YYYY-MM-DD, null for batches without expiry"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "expiryDate is before today"
+          },
+          "qty": {
+            "type": "string",
+            "example": "500.000",
+            "description": "Decimal string: sum of stock_ledger.qty_delta"
+          }
+        },
+        "required": [
+          "storeId",
+          "storeName",
+          "itemId",
+          "itemCode",
+          "itemNameEn",
+          "category",
+          "batchId",
+          "batchNo",
+          "expiryDate",
+          "expired",
+          "qty"
+        ]
+      },
+      "StockLedgerEntryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2601"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2028-05-29"
+          },
+          "qtyDelta": {
+            "type": "string",
+            "example": "-20.000",
+            "description": "Decimal string. Negative takes stock out"
+          },
+          "reason": {
+            "enum": [
+              "RECEIPT",
+              "USAGE",
+              "DISPENSE",
+              "TRANSFER_IN",
+              "TRANSFER_OUT",
+              "ADJUST",
+              "RETURN",
+              "WASTE",
+              "COUNT_VARIANCE",
+              "OPENING_BALANCE"
+            ],
+            "type": "string"
+          },
+          "refType": {
+            "type": "string",
+            "example": "dispense_line"
+          },
+          "refId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unitCost": {
+            "type": "string",
+            "example": "0.5000"
+          },
+          "eventAt": {
+            "type": "string",
+            "example": "2026-12-06T10:00:00.000Z"
+          },
+          "enteredBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ref platform.user_account"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "reversalOf": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "storeId",
+          "itemId",
+          "batchId",
+          "batchNo",
+          "expiryDate",
+          "qtyDelta",
+          "reason",
+          "refType",
+          "refId",
+          "unitCost",
+          "eventAt",
+          "enteredBy",
+          "note",
+          "reversalOf"
+        ]
+      },
+      "StockLedgerPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockLedgerEntryDto"
+            }
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "ItemStockBatchDto": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2601"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2028-05-29"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "qty": {
+            "type": "string",
+            "example": "500.000"
+          }
+        },
+        "required": [
+          "batchId",
+          "batchNo",
+          "expiryDate",
+          "expired",
+          "qty"
+        ]
+      },
+      "ItemStockStoreDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeName": {
+            "type": "string",
+            "example": "Pharmacy"
+          },
+          "totalQty": {
+            "type": "string",
+            "example": "580.000",
+            "description": "All batches held in this store, expired included"
+          },
+          "usableQty": {
+            "type": "string",
+            "example": "530.000",
+            "description": "Batches that are not expired"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemStockBatchDto"
+            }
+          }
+        },
+        "required": [
+          "storeId",
+          "storeName",
+          "totalQty",
+          "usableQty",
+          "batches"
+        ]
+      },
+      "ItemStockDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemCode": {
+            "type": "string",
+            "example": "DRG-0001"
+          },
+          "itemNameEn": {
+            "type": "string",
+            "example": "Paracetamol 500 mg"
+          },
+          "baseUom": {
+            "type": "string",
+            "example": "TABLET"
+          },
+          "totalQty": {
+            "type": "string",
+            "example": "1580.000"
+          },
+          "usableQty": {
+            "type": "string",
+            "example": "1530.000"
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemStockStoreDto"
+            }
+          }
+        },
+        "required": [
+          "itemId",
+          "itemCode",
+          "itemNameEn",
+          "baseUom",
+          "totalQty",
+          "usableQty",
+          "stores"
+        ]
+      },
+      "BatchDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemCode": {
+            "type": "string",
+            "example": "DRG-0001"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2601"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2028-05-29"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "supplierId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "unitCost": {
+            "type": "string",
+            "example": "0.5000",
+            "description": "Cost of the first receipt of this batch"
+          },
+          "receivedAt": {
+            "type": "string",
+            "example": "2026-10-07T00:00:00.000Z"
+          },
+          "qty": {
+            "type": "string",
+            "example": "1500.000",
+            "description": "Balance in storeId when given, else in all stores"
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "id",
+          "itemId",
+          "itemCode",
+          "batchNo",
+          "expiryDate",
+          "expired",
+          "supplierId",
+          "unitCost",
+          "receivedAt",
+          "qty",
+          "version"
+        ]
+      },
+      "BatchPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchDto"
+            }
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ]
+      },
+      "SuggestedPickDto": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2509-NEAR"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-26"
+          },
+          "qty": {
+            "type": "string",
+            "example": "30.000"
+          }
+        },
+        "required": [
+          "batchId",
+          "batchNo",
+          "expiryDate",
+          "qty"
+        ]
+      },
+      "BatchSuggestionDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "qty": {
+            "type": "string",
+            "example": "40.000"
+          },
+          "availableQty": {
+            "type": "string",
+            "example": "530.000",
+            "description": "Usable (not expired) stock of the item in the store"
+          },
+          "picks": {
+            "description": "First-expiring-first; expired batches skipped; batches without expiry last",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedPickDto"
+            }
+          }
+        },
+        "required": [
+          "itemId",
+          "storeId",
+          "qty",
+          "availableQty",
+          "picks"
+        ]
+      },
+      "GoodsReceiptLineInputDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d"
+          },
+          "batchNo": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "PARA-2612",
+            "description": "Required for items that require a batch or an expiry. Leave it out for other items: they use the item's DEFAULT batch"
+          },
+          "expiryDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "example": "2028-12-31",
+            "description": "YYYY-MM-DD. Required for items that require an expiry"
+          },
+          "qty": {
+            "type": "string",
+            "example": "100",
+            "description": "Decimal string in the item's base unit, > 0, max 3 decimals"
+          },
+          "unitCost": {
+            "type": "string",
+            "example": "0.5500",
+            "description": "Decimal string, cost per base unit, max 4 decimals"
+          }
+        },
+        "required": [
+          "itemId",
+          "qty",
+          "unitCost"
+        ]
+      },
+      "CreateGoodsReceiptDto": {
+        "type": "object",
+        "properties": {
+          "supplierId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "f2887236-d44a-4888-9646-f4d7f11d4284"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "7d834340-6202-48c1-b90e-7c08dfd834d4"
+          },
+          "receivedAt": {
+            "type": "string",
+            "example": "2026-12-06T08:00:00Z",
+            "description": "When the goods arrived (ISO 8601). Default: now"
+          },
+          "supplierRef": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "INV-77812",
+            "description": "Supplier delivery note or invoice number"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Monthly delivery"
+          },
+          "witnessStaffId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3204c73b-aa68-4471-94e4-e21cdc3dbdb2",
+            "description": "Required when any line is a controlled item (ref platform.staff)"
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsReceiptLineInputDto"
+            }
+          }
+        },
+        "required": [
+          "supplierId",
+          "storeId",
+          "lines"
+        ]
+      },
+      "GoodsReceiptLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2612"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2028-12-31"
+          },
+          "qty": {
+            "type": "string",
+            "example": "100.000"
+          },
+          "unitCost": {
+            "type": "string",
+            "example": "0.5500"
+          },
+          "newBatch": {
+            "type": "boolean",
+            "description": "true when this receipt created the batch"
+          },
+          "ledgerEntryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The RECEIPT stock_ledger row"
+          }
+        },
+        "required": [
+          "id",
+          "itemId",
+          "batchId",
+          "batchNo",
+          "expiryDate",
+          "qty",
+          "unitCost",
+          "newBatch",
+          "ledgerEntryId"
+        ]
+      },
+      "GoodsReceiptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receiptNo": {
+            "type": "string",
+            "example": "GR-000001"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receivedAt": {
+            "type": "string",
+            "example": "2026-12-06T08:00:00.000Z"
+          },
+          "receivedBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ref platform.user_account"
+          },
+          "supplierRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsReceiptLineDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "receiptNo",
+          "supplierId",
+          "storeId",
+          "receivedAt",
+          "receivedBy",
+          "supplierRef",
+          "note",
+          "version",
+          "lines"
+        ]
+      },
+      "CreateStockAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "7d834340-6202-48c1-b90e-7c08dfd834d4"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "5018247c-814b-476f-bce4-dba4b6f3baec",
+            "description": "The batch to correct (DEFAULT batch for items without batch tracking)"
+          },
+          "qtyDelta": {
+            "type": "string",
+            "example": "-3",
+            "description": "Signed decimal string, not 0. Negative takes stock out"
+          },
+          "reasonNote": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500,
+            "example": "Broken strip found during shelf check",
+            "description": "Mandatory: why the stock is corrected"
+          },
+          "witnessStaffId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3204c73b-aa68-4471-94e4-e21cdc3dbdb2",
+            "description": "ref platform.staff. Required for controlled items"
+          }
+        },
+        "required": [
+          "storeId",
+          "itemId",
+          "batchId",
+          "qtyDelta",
+          "reasonNote"
+        ]
+      },
+      "StockAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "ledgerEntryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The ADJUST stock_ledger row"
+          },
+          "adjustmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ref_id of the ledger row (one per adjustment)"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2601"
+          },
+          "qtyDelta": {
+            "type": "string",
+            "example": "-3.000"
+          },
+          "unitCost": {
+            "type": "string",
+            "example": "0.5000"
+          },
+          "balanceAfter": {
+            "type": "string",
+            "example": "497.000",
+            "description": "Balance of the batch in the store after the adjustment"
+          },
+          "reasonNote": {
+            "type": "string"
+          },
+          "controlledDrugLogId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "eventAt": {
+            "type": "string",
+            "example": "2026-12-06T08:00:00.000Z"
+          }
+        },
+        "required": [
+          "ledgerEntryId",
+          "adjustmentId",
+          "storeId",
+          "itemId",
+          "batchId",
+          "batchNo",
+          "qtyDelta",
+          "unitCost",
+          "balanceAfter",
+          "reasonNote",
+          "controlledDrugLogId",
+          "eventAt"
+        ]
+      },
+      "DispenseLineInputDto": {
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "65e25fd9-ab6f-46a0-97cb-5ac46729029d"
+          },
+          "qty": {
+            "type": "string",
+            "example": "20",
+            "description": "Decimal string in the item's base unit, > 0, max 3 decimals"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional: dispense only from this batch. Otherwise batches are picked first-expiring-first at issue"
+          }
+        },
+        "required": [
+          "itemId",
+          "qty"
+        ]
+      },
+      "CreateDispenseVoucherDto": {
+        "type": "object",
+        "properties": {
+          "patientId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "647134ff-e67a-47cc-b7f6-68283137ed80",
+            "description": "ref access.patient"
+          },
+          "patientName": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "Test Patient Three",
+            "description": "Snapshot shown on the printed voucher. Never logged"
+          },
+          "patientMrn": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "TEST-MRN-0003"
+          },
+          "visitId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3c7d704c-fcfd-4dfb-901d-b6c633c683fc",
+            "description": "ref access.visit"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "7d834340-6202-48c1-b90e-7c08dfd834d4",
+            "description": "The store the stock leaves from"
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DispenseLineInputDto"
+            }
+          }
+        },
+        "required": [
+          "patientId",
+          "storeId",
+          "lines"
+        ]
+      },
+      "DispensePickDto": {
+        "type": "object",
+        "properties": {
+          "ledgerEntryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "batchNo": {
+            "type": "string",
+            "example": "PARA-2509-NEAR"
+          },
+          "expiryDate": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-26"
+          },
+          "qty": {
+            "type": "string",
+            "example": "20.000",
+            "description": "Quantity taken from this batch (positive)"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "true when the voucher was cancelled and this pick was put back (a reversal row exists)"
+          }
+        },
+        "required": [
+          "ledgerEntryId",
+          "batchId",
+          "batchNo",
+          "expiryDate",
+          "qty",
+          "reversed"
+        ]
+      },
+      "DispenseLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemCode": {
+            "type": "string",
+            "example": "DRG-0001"
+          },
+          "itemNameEn": {
+            "type": "string",
+            "example": "Paracetamol 500 mg"
+          },
+          "controlled": {
+            "type": "boolean"
+          },
+          "qty": {
+            "type": "string",
+            "example": "20.000"
+          },
+          "requestedBatchId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "The batch asked for at creation, if any"
+          },
+          "picks": {
+            "description": "Batches actually taken, read from stock_ledger. Empty while DRAFT",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DispensePickDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "itemId",
+          "itemCode",
+          "itemNameEn",
+          "controlled",
+          "qty",
+          "requestedBatchId",
+          "picks"
+        ]
+      },
+      "DispenseVoucherDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "voucherNo": {
+            "type": "string",
+            "example": "DV-000002"
+          },
+          "patientId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "patientName": {
+            "type": "string",
+            "nullable": true
+          },
+          "patientMrn": {
+            "type": "string",
+            "nullable": true
+          },
+          "visitId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "ISSUED",
+              "RECEIVED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "issuedBy": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "ref platform.staff"
+          },
+          "issuedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelledBy": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "ref platform.user_account"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-06T08:00:00.000Z"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "row_version: send it back to issue"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DispenseLineDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "voucherNo",
+          "patientId",
+          "patientName",
+          "patientMrn",
+          "visitId",
+          "storeId",
+          "status",
+          "issuedBy",
+          "issuedAt",
+          "cancelledBy",
+          "cancelledAt",
+          "cancelReason",
+          "createdAt",
+          "version",
+          "lines"
+        ]
+      },
+      "IssueDispenseVoucherDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "example": 1,
+            "description": "The voucher version you read (409 VERSION_STALE if it changed)"
+          },
+          "witnessStaffId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "example": "3204c73b-aa68-4471-94e4-e21cdc3dbdb2",
+            "description": "ref platform.staff. Required when any line is a controlled item"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "CancelDispenseVoucherDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "minimum": 1,
+            "example": 2,
+            "description": "The voucher version you read (409 VERSION_STALE if it changed)"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "example": "Patient discharged before administration",
+            "description": "Mandatory: why the voucher is cancelled"
+          },
+          "witnessStaffId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3204c73b-aa68-4471-94e4-e21cdc3dbdb2",
+            "description": "ref platform.staff. Required when an ISSUED voucher with a controlled line is cancelled (controlled stock goes back)"
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ]
+      }
+    }
+  }
+}

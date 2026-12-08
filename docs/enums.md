@@ -92,7 +92,12 @@ For a column the PDF does **not** define: pick simple values, add them to this f
 | StoreType | MAIN, PHARMACY, OR, FLOOR, NURSERY |
 | StockLedgerReason | RECEIPT, USAGE, DISPENSE, TRANSFER_IN, TRANSFER_OUT, ADJUST, RETURN, WASTE, COUNT_VARIANCE, OPENING_BALANCE |
 | DeductTrigger / BillTrigger | USAGE, DISPENSE |
-| *Not defined* | item category, voucher status (the guide uses DRAFT, ISSUED, CANCELLED for dispense vouchers: add it here), requisition status, purchase order status, stock count status, UOM list |
+| *Added by inventory (not defined in the PDF)* | |
+| ItemCategory | DRUG, ANESTHETIC, SUPPLY, DISINFECTANT, IMPLANT, REAGENT |
+| DispenseVoucherStatus | DRAFT, ISSUED, RECEIVED, CANCELLED (the guide's DRAFT, ISSUED, CANCELLED plus RECEIVED for the backlog confirm-received step; phase 1 does not use RECEIVED) |
+| *Not an enum* | Unit of measure: `item.base_uom` is text checked against a list kept in the service (PCS, ML, MG, G, VIAL, AMPULE, TABLET, STRIP, BOX), so adding a unit needs no migration |
+| *Ledger note* | Cancelling an issued dispense voucher uses reason DISPENSE with a positive qty, `ref_type = 'dispense_voucher_cancel'` and `reversal_of`; no extra StockLedgerReason value |
+| *Not defined* | requisition status, purchase order status, stock count status (proposals in `docs/inventory-spec.md`, added when those features are built) |
 
 ## billing
 

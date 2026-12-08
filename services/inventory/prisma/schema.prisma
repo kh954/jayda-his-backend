@@ -1,0 +1,471 @@
+// Prisma schema for THIS service's own database.
+// inventory-service: the four standard template tables, then the inventory P1 tables.
+// Inventory tables follow docs/inventory-spec.md section 3 (phase 1 only).
+//
+// Rules: UUID primary keys (time-ordered), snake_case table/column names via @map/@@map,
+// timestamptz in UTC, no hard deletes, cross-service references are plain UUID columns (no relations).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Immutable, hash-chained log of who did what. Updates and deletes are blocked by a database trigger.
+model AuditEvent {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  at           DateTime @default(now()) @db.Timestamptz(6)
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorRole    String?  @map("actor_role")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  patientId    String?  @map("patient_id") @db.Uuid
+  ip           String?
+  outcome      String
+  detailHash   String?  @map("detail_hash")
+  prevHash     String?  @map("prev_hash")
+  hash         String
+
+  @@index([resourceType, resourceId])
+  @@index([patientId])
+  @@index([at])
+  @@map("audit_event")
+}
+
+/// Events written in the same transaction as the data change. Nothing publishes them in this phase.
+model OutboxEvent {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  schemaVersion Int       @default(1) @map("schema_version")
+  payload       Json
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+
+  @@index([publishedAt, createdAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_event")
+}
+
+/// Used by consumers (later) to ignore duplicate events.
+model InboxEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  eventId     String   @unique @map("event_id") @db.Uuid
+  consumer    String
+  processedAt DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
+
+  @@map("inbox_event")
+}
+
+/// Stores the response of a creating POST so a repeated request with the same Idempotency-Key does not repeat the work.
+model IdempotencyKey {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  key         String
+  userId      String   @map("user_id") @db.Uuid
+  operation   String
+  requestHash String   @map("request_hash")
+  response    Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([key, userId, operation])
+  @@index([expiresAt])
+  @@map("idempotency_key")
+}
+
+// ============================================================================
+// Inventory (phase 1). See docs/inventory-spec.md section 3.
+// Editable tables: id, created_at, updated_at, row_version. Immutable tables: id, created_at.
+// Quantities Decimal(14,3), money Decimal(14,4), conversion factors Decimal(14,6).
+// Cross-service references are plain UUID columns (listed in docs/reference-register.md).
+// ============================================================================
+
+/// docs/enums.md (inventory)
+enum StoreType {
+  MAIN
+  PHARMACY
+  OR
+  FLOOR
+  NURSERY
+
+  @@map("store_type")
+}
+
+/// docs/enums.md (inventory). Cancelling an issued voucher writes DISPENSE rows with a positive
+/// qty, ref_type 'dispense_voucher_cancel' and reversal_of set (no extra reason value).
+enum StockLedgerReason {
+  RECEIPT
+  USAGE
+  DISPENSE
+  TRANSFER_IN
+  TRANSFER_OUT
+  ADJUST
+  RETURN
+  WASTE
+  COUNT_VARIANCE
+  OPENING_BALANCE
+
+  @@map("stock_ledger_reason")
+}
+
+/// Which event deducts stock (docs/enums.md DeductTrigger)
+enum DeductTrigger {
+  USAGE
+  DISPENSE
+
+  @@map("deduct_trigger")
+}
+
+/// Which event bills the item (docs/enums.md BillTrigger)
+enum BillTrigger {
+  USAGE
+  DISPENSE
+
+  @@map("bill_trigger")
+}
+
+/// Added by inventory (docs/enums.md)
+enum ItemCategory {
+  DRUG
+  ANESTHETIC
+  SUPPLY
+  DISINFECTANT
+  IMPLANT
+  REAGENT
+
+  @@map("item_category")
+}
+
+/// Added by inventory (docs/enums.md). RECEIVED is not used in phase 1.
+enum DispenseVoucherStatus {
+  DRAFT
+  ISSUED
+  RECEIVED
+  CANCELLED
+
+  @@map("dispense_voucher_status")
+}
+
+model ItemFamily {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  nameAr     String   @map("name_ar")
+  nameEn     String   @map("name_en")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  items Item[]
+
+  @@map("item_family")
+}
+
+/// base_uom is text validated in the service (PCS, ML, MG, G, VIAL, AMPULE, TABLET, STRIP, BOX), not an enum.
+model Item {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  code           String        @unique
+  legacyCode     String?       @map("legacy_code")
+  familyId       String?       @map("family_id") @db.Uuid
+  nameAr         String        @map("name_ar")
+  nameEn         String        @map("name_en")
+  genericName    String?       @map("generic_name")
+  category       ItemCategory
+  strength       String?
+  sizeSpec       String?       @map("size_spec")
+  baseUom        String        @map("base_uom")
+  controlled     Boolean       @default(false)
+  requiresBatch  Boolean       @default(false) @map("requires_batch")
+  requiresExpiry Boolean       @default(false) @map("requires_expiry")
+  deductTrigger  DeductTrigger @map("deduct_trigger")
+  billTrigger    BillTrigger   @map("bill_trigger")
+  active         Boolean       @default(true)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion     Int           @default(1) @map("row_version")
+
+  family            ItemFamily?        @relation(fields: [familyId], references: [id])
+  barcodes          ItemBarcode[]
+  unitConversions   UnitConversion[]
+  batches           Batch[]
+  goodsReceiptLines GoodsReceiptLine[]
+  ledgerEntries     StockLedger[]
+  dispenseLines     DispenseLine[]
+
+  @@index([familyId])
+  @@index([category])
+  @@index([legacyCode])
+  @@map("item")
+}
+
+/// No hard deletes: a removed barcode is set active = false.
+model ItemBarcode {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  barcode    String   @unique
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@index([itemId])
+  @@map("item_barcode")
+}
+
+/// 1 from_uom = factor to_uom. Replacing the list sets old rows active = false (no hard deletes).
+model UnitConversion {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  fromUom    String   @map("from_uom")
+  toUom      String   @map("to_uom")
+  factor     Decimal  @db.Decimal(14, 6)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  item Item @relation(fields: [itemId], references: [id])
+
+  @@index([itemId])
+  @@map("unit_conversion")
+}
+
+model Store {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  name          String
+  storeType     StoreType @map("store_type")
+  parentStoreId String?   @map("parent_store_id") @db.Uuid
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion    Int       @default(1) @map("row_version")
+
+  parent           Store?            @relation("StoreHierarchy", fields: [parentStoreId], references: [id])
+  children         Store[]           @relation("StoreHierarchy")
+  goodsReceipts    GoodsReceipt[]
+  ledgerEntries    StockLedger[]
+  dispenseVouchers DispenseVoucher[]
+
+  @@index([parentStoreId])
+  @@index([storeType])
+  @@map("store")
+}
+
+model Supplier {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  code       String   @unique
+  name       String
+  phone      String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  batches       Batch[]
+  goodsReceipts GoodsReceipt[]
+
+  @@map("supplier")
+}
+
+/// Every stock movement has a batch. Items that do not require a batch use one default batch
+/// per item (batch_no 'DEFAULT', no expiry), created on first receipt and reused.
+model Batch {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  itemId     String    @map("item_id") @db.Uuid
+  batchNo    String    @map("batch_no")
+  expiryDate DateTime? @map("expiry_date") @db.Date
+  supplierId String?   @map("supplier_id") @db.Uuid
+  /// Unit cost of the first receipt of this batch
+  unitCost   Decimal   @map("unit_cost") @db.Decimal(14, 4)
+  receivedAt DateTime  @map("received_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int       @default(1) @map("row_version")
+
+  item              Item               @relation(fields: [itemId], references: [id])
+  supplier          Supplier?          @relation(fields: [supplierId], references: [id])
+  goodsReceiptLines GoodsReceiptLine[]
+  ledgerEntries     StockLedger[]
+  dispenseLines     DispenseLine[]
+
+  @@unique([itemId, batchNo])
+  @@index([supplierId])
+  @@index([expiryDate])
+  @@map("batch")
+}
+
+model GoodsReceipt {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  receiptNo   String   @unique @map("receipt_no")
+  supplierId  String   @map("supplier_id") @db.Uuid
+  storeId     String   @map("store_id") @db.Uuid
+  receivedAt  DateTime @map("received_at") @db.Timestamptz(6)
+  /// ref platform.user_account
+  receivedBy  String   @map("received_by") @db.Uuid
+  /// Supplier's delivery note or invoice number
+  supplierRef String?  @map("supplier_ref")
+  note        String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion  Int      @default(1) @map("row_version")
+
+  supplier Supplier           @relation(fields: [supplierId], references: [id])
+  store    Store              @relation(fields: [storeId], references: [id])
+  lines    GoodsReceiptLine[]
+
+  @@index([supplierId])
+  @@index([storeId])
+  @@index([receivedAt])
+  @@map("goods_receipt")
+}
+
+/// Batch number and expiry are on the batch row. Lines are not edited after the receipt is posted.
+model GoodsReceiptLine {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  receiptId String   @map("receipt_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  batchId   String   @map("batch_id") @db.Uuid
+  qty       Decimal  @db.Decimal(14, 3)
+  unitCost  Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  receipt GoodsReceipt @relation(fields: [receiptId], references: [id])
+  item    Item         @relation(fields: [itemId], references: [id])
+  batch   Batch        @relation(fields: [batchId], references: [id])
+
+  @@index([receiptId])
+  @@index([itemId, createdAt])
+  @@index([batchId])
+  @@map("goods_receipt_line")
+}
+
+/// Immutable (trigger blocks UPDATE, DELETE, TRUNCATE; CHECK qty_delta <> 0). Stock is the sum of qty_delta.
+/// Corrections are new rows with reversal_of; a row can be reversed only once.
+model StockLedger {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  storeId    String            @map("store_id") @db.Uuid
+  itemId     String            @map("item_id") @db.Uuid
+  batchId    String            @map("batch_id") @db.Uuid
+  qtyDelta   Decimal           @map("qty_delta") @db.Decimal(14, 3)
+  reason     StockLedgerReason
+  refType    String            @map("ref_type")
+  refId      String            @map("ref_id") @db.Uuid
+  unitCost   Decimal           @map("unit_cost") @db.Decimal(14, 4)
+  eventAt    DateTime          @default(now()) @map("event_at") @db.Timestamptz(6)
+  /// ref platform.user_account
+  enteredBy  String            @map("entered_by") @db.Uuid
+  /// Free text, e.g. the mandatory reason note of a stock adjustment
+  note       String?
+  reversalOf String?           @unique @map("reversal_of") @db.Uuid
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  store              Store               @relation(fields: [storeId], references: [id])
+  item               Item                @relation(fields: [itemId], references: [id])
+  batch              Batch               @relation(fields: [batchId], references: [id])
+  reversed           StockLedger?        @relation("LedgerReversal", fields: [reversalOf], references: [id])
+  reversedBy         StockLedger?        @relation("LedgerReversal")
+  controlledDrugLogs ControlledDrugLog[]
+
+  @@unique([refType, refId, reason, itemId, batchId])
+  @@index([storeId, itemId, batchId])
+  @@index([itemId])
+  @@index([batchId])
+  @@index([reason])
+  @@index([eventAt])
+  @@map("stock_ledger")
+}
+
+model DispenseVoucher {
+  id           String                @id @default(uuid(7)) @db.Uuid
+  voucherNo    String                @unique @map("voucher_no")
+  /// ref access.patient
+  patientId    String                @map("patient_id") @db.Uuid
+  /// Snapshot at creation time. Never log it.
+  patientName  String?               @map("patient_name")
+  patientMrn   String?               @map("patient_mrn")
+  /// ref access.visit
+  visitId      String?               @map("visit_id") @db.Uuid
+  storeId      String                @map("store_id") @db.Uuid
+  status       DispenseVoucherStatus @default(DRAFT)
+  /// ref platform.staff
+  issuedBy     String?               @map("issued_by") @db.Uuid
+  issuedAt     DateTime?             @map("issued_at") @db.Timestamptz(6)
+  /// ref platform.staff
+  receivedBy   String?               @map("received_by") @db.Uuid
+  receivedAt   DateTime?             @map("received_at") @db.Timestamptz(6)
+  /// ref platform.user_account
+  cancelledBy  String?               @map("cancelled_by") @db.Uuid
+  cancelledAt  DateTime?             @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason String?               @map("cancel_reason")
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion   Int                   @default(1) @map("row_version")
+
+  store Store          @relation(fields: [storeId], references: [id])
+  lines DispenseLine[]
+
+  @@index([patientId])
+  @@index([visitId])
+  @@index([storeId])
+  @@index([status])
+  @@map("dispense_voucher")
+}
+
+/// batch_id is the batch the user asked for (optional). The batches actually picked at issue are the
+/// stock_ledger rows with ref_type 'dispense_line' and ref_id = this line's id.
+model DispenseLine {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  voucherId  String   @map("voucher_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  batchId    String?  @map("batch_id") @db.Uuid
+  qty        Decimal  @db.Decimal(14, 3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion Int      @default(1) @map("row_version")
+
+  voucher DispenseVoucher @relation(fields: [voucherId], references: [id])
+  item    Item            @relation(fields: [itemId], references: [id])
+  batch   Batch?          @relation(fields: [batchId], references: [id])
+
+  @@index([voucherId])
+  @@index([itemId])
+  @@index([batchId])
+  @@map("dispense_line")
+}
+
+/// Immutable (trigger blocks UPDATE, DELETE, TRUNCATE). One row per controlled ledger movement.
+model ControlledDrugLog {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  ledgerEntryId String   @unique @map("ledger_entry_id") @db.Uuid
+  /// ref platform.staff
+  witnessId     String   @map("witness_id") @db.Uuid
+  /// ref access.patient (null for movements with no patient, e.g. receipts and adjustments)
+  patientId     String?  @map("patient_id") @db.Uuid
+  reason        String
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ledgerEntry StockLedger @relation(fields: [ledgerEntryId], references: [id])
+
+  @@index([witnessId])
+  @@index([patientId])
+  @@map("controlled_drug_log")
+}
+
+/// Local document numbers (voucher, goods receipt, purchase order). scope is e.g. the year; '' when unused.
+model NumberSequence {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  scope     String   @default("")
+  nextValue BigInt   @default(1) @map("next_value")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([name, scope])
+  @@map("number_sequence")
+}

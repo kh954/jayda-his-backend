@@ -41,8 +41,12 @@ export class StaysService {
       if (!visit) throw notFound('Visit', visitId);
       if (visit.status !== 'OPEN') throw businessRule('INVALID_STATE', 'The visit is closed');
       if (visit.visitType === 'OUTPATIENT') throw businessRule('VISIT_TYPE_NOT_ADMITTABLE', 'An outpatient visit has no stay. Open an in-patient, day-case or emergency visit');
-      const live = await tx.stay.findFirst({ where: { visitId, status: { in: [...LIVE_STAY_STATUSES] } }, select: { id: true, status: true } });
-      if (live) throw businessRule('STAY_ALREADY_ACTIVE', 'This visit already has a stay that is not finished', { stayId: live.id, status: live.status });
+      // Part E (E8): one stay per visit (visit_id is unique). A finished or cancelled stay is not replaced by a new one.
+      const existing = await tx.stay.findFirst({ where: { visitId }, select: { id: true, status: true } });
+      if (existing) {
+        const live = (LIVE_STAY_STATUSES as readonly string[]).includes(existing.status);
+        throw businessRule(live ? 'STAY_ALREADY_ACTIVE' : 'STAY_ALREADY_EXISTS', live ? 'This visit already has a stay that is not finished' : 'This visit already had its stay. Open a new visit for a new admission', { stayId: existing.id, status: existing.status });
+      }
       const row = await tx.stay.create({
         data: {
           visitId,

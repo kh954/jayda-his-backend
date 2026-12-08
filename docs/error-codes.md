@@ -48,7 +48,7 @@
 | SELF_LINK, LINKED_PATIENT_NOT_FOUND | 422 BUSINESS_RULE | Access related persons: a patient linked to themselves, or the linked patient does not exist |
 | SAME_PATIENT, PATIENT_SEX_MISMATCH | 422 BUSINESS_RULE | Access couples (and merge): the same patient twice; the wife is not FEMALE or the husband is not MALE |
 | EPISODE_CONFLICT | 422 BUSINESS_RULE | Access visits: an IVF cycle and a pregnancy episode sent on the same visit |
-| VISIT_TYPE_NOT_ADMITTABLE, STAY_ALREADY_ACTIVE, HAS_ACTIVE_STAY | 422 BUSINESS_RULE | Access stays: an outpatient visit cannot have a stay; the visit already has a live stay; a visit cannot be closed while a stay is not finished |
+| VISIT_TYPE_NOT_ADMITTABLE, STAY_ALREADY_ACTIVE, STAY_ALREADY_EXISTS, HAS_ACTIVE_STAY | 422 BUSINESS_RULE | Access stays: an outpatient visit cannot have a stay; the visit already has a live stay; the visit already had its (one) stay, finished or cancelled (Part E: stay.visit_id is unique); a visit cannot be closed while a stay is not finished |
 | BED_NOT_AVAILABLE, SAME_BED | 422 BUSINESS_RULE | Access admit and transfer: the bed is not VACANT (`details.status`); transfer to the bed the patient is already in |
 | BED_OCCUPIED, INVALID_BED_TRANSITION | 422 BUSINESS_RULE | Access bed board: OCCUPIED is never changed by hand; the manual change is not in the allowed table |
 | DEPARTURE_BLOCKED | 422 BUSINESS_RULE | Access depart: `details.blockers` lists CLINICAL_DISCHARGE and/or FINANCIAL_CLEARANCE |

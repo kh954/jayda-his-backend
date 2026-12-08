@@ -395,7 +395,7 @@ model Visit {
   rowVersion         Int         @default(1) @map("row_version")
 
   patient Patient @relation(fields: [patientId], references: [id])
-  stays   Stay[]
+  stay    Stay?
 
   @@index([patientId])
   @@index([status])
@@ -421,7 +421,7 @@ enum StayStatus {
 /// One admission of a visit. Clinical and financial clearance have their own timestamps so staff can see what blocks a departure.
 model Stay {
   id                  String     @id @default(uuid(7)) @db.Uuid
-  visitId             String     @map("visit_id") @db.Uuid
+  visitId             String     @map("visit_id") @unique @db.Uuid
   admissionReason     String?    @map("admission_reason")
   packageId           String?    @map("package_id") @db.Uuid
   admittedAt          DateTime?  @map("admitted_at") @db.Timestamptz(6)
@@ -439,7 +439,6 @@ model Stay {
   companions  StayCompanion[]
   assignments BedAssignment[]
 
-  @@index([visitId])
   @@index([status])
   @@map("stay")
 }

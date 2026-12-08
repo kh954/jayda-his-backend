@@ -20,7 +20,7 @@ describe('PatientsService', () => {
     prisma = createPrismaMock();
     service = new PatientsService(prisma, idempotencyMock(prisma));
     prisma.patient.findUnique.mockResolvedValue(null);
-    prisma.patient.create.mockImplementation(async ({ data }: { data: object }) => row(data));
+    prisma.patient.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => row(data));
     prisma.auditEvent.findFirst.mockResolvedValue(null);
   });
 

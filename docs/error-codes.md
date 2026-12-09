@@ -44,6 +44,15 @@
 | HAS_FUTURE_APPOINTMENTS, HAS_ACTIVE_CLINICS, SLOT_HAS_APPOINTMENTS | 422 BUSINESS_RULE | Outpatient: a doctor, clinic or assignment with future bookings (listed in `details`), a specialty with active clinics, or a booked slot cannot be closed |
 | SPECIALTY_INACTIVE, CLINIC_INACTIVE, DOCTOR_INACTIVE, DOCTOR_NOT_IN_CLINIC | 422 BUSINESS_RULE | Outpatient setup: the specialty, clinic or doctor is switched off, or the doctor does not work in that clinic |
 | SESSION_TOO_SHORT, SCHEDULE_BLOCKED, SLOT_OUTSIDE_WAITLIST | 422 BUSINESS_RULE | Outpatient: a session shorter than one slot; unblocking a slot the schedule closed (change the schedule instead); booking a waitlisted patient outside the clinic, doctor or days asked for |
+| INVALID_NATIONAL_ID, NATIONAL_ID_MISMATCH | 422 BUSINESS_RULE | Access: the national id is not a valid 14 digit Egyptian id; or the birth date or sex sent does not match what the id says (`details.fromNationalId` shows the derived values) |
+| SELF_LINK, LINKED_PATIENT_NOT_FOUND | 422 BUSINESS_RULE | Access related persons: a patient linked to themselves, or the linked patient does not exist |
+| SAME_PATIENT, PATIENT_SEX_MISMATCH | 422 BUSINESS_RULE | Access couples (and merge): the same patient twice; the wife is not FEMALE or the husband is not MALE |
+| EPISODE_CONFLICT | 422 BUSINESS_RULE | Access visits: an IVF cycle and a pregnancy episode sent on the same visit |
+| VISIT_TYPE_NOT_ADMITTABLE, STAY_ALREADY_ACTIVE, STAY_ALREADY_EXISTS, HAS_ACTIVE_STAY | 422 BUSINESS_RULE | Access stays: an outpatient visit cannot have a stay; the visit already has a live stay; the visit already had its (one) stay, finished or cancelled (Part E: stay.visit_id is unique); a visit cannot be closed while a stay is not finished |
+| BED_NOT_AVAILABLE, SAME_BED | 422 BUSINESS_RULE | Access admit and transfer: the bed is not VACANT (`details.status`); transfer to the bed the patient is already in |
+| BED_OCCUPIED, INVALID_BED_TRANSITION | 422 BUSINESS_RULE | Access bed board: OCCUPIED is never changed by hand; the manual change is not in the allowed table |
+| DEPARTURE_BLOCKED | 422 BUSINESS_RULE | Access depart: `details.blockers` lists CLINICAL_DISCHARGE and/or FINANCIAL_CLEARANCE |
+| MERGE_BLOCKED | 422 BUSINESS_RULE | Access patient merge: the duplicate has open visits or an active couple (`details` lists their ids) |
 | INSUFFICIENT_STOCK | 422 BUSINESS_RULE | Inventory: cannot cover the quantity |
 | BATCH_EXPIRED | 422 BUSINESS_RULE | Inventory: only expired batches available, or a goods receipt line whose batch is already expired |
 | ITEM_HAS_STOCK_MOVEMENTS | 422 BUSINESS_RULE | Inventory: an item's code or base unit cannot change once it has any stock_ledger row (`details.fields` lists which) |

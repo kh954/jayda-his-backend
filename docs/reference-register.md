@@ -14,6 +14,7 @@ In this phase a service accepts the ID as given. Checking that it exists happens
 | access | `visit.payer_contract_id`, `visit.price_tier_id`, `room_type.price_tier_id`, `stay.package_id` | billing contract, tier, tier, package |
 | access | `visit.appointment_id` | outpatient.appointment |
 | access | `visit.ivf_cycle_id`, `visit.pregnancy_episode_id` | fertility.ivf_cycle, clinical.pregnancy_episode |
+| access | `bed_status_event.by_user_id`, `patient_merge_log.merged_by` | platform user account |
 | outpatient | `doctor_profile.staff_id`, `appointment.booked_by` | platform staff, user account |
 | outpatient | `doctor_clinic.fee_service_id`, `followup_fee_service_id`, `appointment_type.fee_service_id` | billing.service_catalog |
 | outpatient | `appointment.patient_id`, `queue_entry.patient_id`, `waitlist_entry.patient_id` | access.patient |
